@@ -622,8 +622,9 @@
     $("range52Fill").style.width = `${posPct}%`;
     $("range52Marker").style.left = `${posPct}%`;
 
-    // 4. KPI Metrics & Auto Evaluation Tags
+    // 4. KPI Metrics & Auto Evaluation Tags & Valuation Diagnosis (5 Formulas)
     renderMetrics(data.metrics || {});
+    renderValuationAnalysis(data);
 
     // 5. Shikiho Card
     renderShikiho(data);
@@ -675,6 +676,355 @@
         <div class="kpi-value">${escapeHtml(k.val)}</div>
         <div class="kpi-note">${escapeHtml(k.note)}</div>
       </div>`
+      )
+      .join("");
+  }
+
+  /* ---------------- 割安度診断（5つの計算式） ---------------- */
+  let currentValuationItems = [];
+  let activeValuationKey = null;
+
+  function estimateEpsGrowthPct(data) {
+    const m = data.metrics || {};
+    const hist = data.shikiho?.financial_history || [];
+
+    // 1. 本決算推移のEPSから複数年CAGRを算出（黒字期のみ）
+    const posEps = hist.filter((f) => f.eps != null && f.eps > 0);
+    if (posEps.length >= 2) {
+      const first = posEps[0];
+      const last = posEps[posEps.length - 1];
+      const years = Math.max(1, posEps.length - 1);
+      const ratio = last.eps / first.eps;
+      if (ratio > 0) {
+        const cagr = (Math.pow(ratio, 1 / years) - 1) * 100;
+        return {
+          pct: cagr,
+          basis: `過去${years}期のEPS年平均成長率 (¥${fmtYen(first.eps, 1)}→¥${fmtYen(last.eps, 1)})`,
+        };
+      }
+    }
+
+    // 2. 予想EPS vs 実績EPS の伸び率
+    if (m.eps_forward != null && m.eps_trailing != null && m.eps_trailing > 0) {
+      const g = ((m.eps_forward - m.eps_trailing) / m.eps_trailing) * 100;
+      return {
+        pct: g,
+        basis: `予想EPS成長率 (実績¥${fmtYen(m.eps_trailing, 1)}→予想¥${fmtYen(m.eps_forward, 1)})`,
+      };
+    }
+
+    // 3. フォールバック：直近売上成長率
+    if (hist.length && hist[hist.length - 1].revenue_growth != null) {
+      return {
+        pct: hist[hist.length - 1].revenue_growth,
+        basis: `直近売上高前年比 (${hist[hist.length - 1].period}期)`,
+      };
+    }
+    return null;
+  }
+
+  function computeValuationFormulas(data) {
+    const m = data.metrics || {};
+    const q = data.quote || {};
+    const price = q.price;
+    const per = m.per_trailing != null && m.per_trailing > 0 ? m.per_trailing : (m.per_forward != null && m.per_forward > 0 ? m.per_forward : null);
+    const pbr = m.pbr != null && m.pbr > 0 ? m.pbr : null;
+    const eps = m.eps_trailing != null ? m.eps_trailing : m.eps_forward;
+    const bps = m.bps;
+    const mcap = m.market_cap;
+
+    const results = [];
+
+    // 1. ミックス係数 = PER × PBR
+    if (per != null && pbr != null) {
+      const val = per * pbr;
+      let judge = "適正水準";
+      let cls = "fair";
+      let score = 0;
+      if (val < 15) { judge = "かなり割安"; cls = "very-cheap"; score = 2; }
+      else if (val < 22.5) { judge = "割安"; cls = "cheap"; score = 1; }
+      else if (val >= 35) { judge = "割高"; cls = "expensive"; score = -1; }
+      results.push({
+        key: "mix",
+        name: "ミックス係数",
+        displayVal: val.toFixed(2),
+        sub: "基準: 22.5未満で割安",
+        judge,
+        cls,
+        score,
+        formula: "ミックス係数 ＝ PER × PBR",
+        calc: `算出内訳: PER ${per.toFixed(2)}倍 × PBR ${pbr.toFixed(2)}倍 ＝ ${val.toFixed(2)}`,
+        criteria: "判定基準: 15未満＝かなり割安 ／ 22.5未満＝割安 ／ 22.5〜35＝適正水準 ／ 35以上＝割高",
+        desc: "「バリュー投資の父」ベンジャミン・グレアムが提唱した基準（PER15倍×PBR1.5倍＝22.5）をもとに、収益面(PER)と資産面(PBR)の両方から割安度を測る指標です。",
+      });
+    } else {
+      results.push({
+        key: "mix",
+        name: "ミックス係数",
+        displayVal: "—",
+        sub: "PER/PBR不足",
+        judge: "算出対象外",
+        cls: "na",
+        score: null,
+        formula: "ミックス係数 ＝ PER × PBR",
+        calc: "算出内訳: 赤字またはPER・PBRデータ不足のため算出できません。",
+        criteria: "判定基準: 15未満＝かなり割安 ／ 22.5未満＝割安 ／ 22.5〜35＝適正水準 ／ 35以上＝割高",
+        desc: "PERとPBRを掛け合わせた指標で、22.5を下回ると割安の目安とされます。",
+      });
+    }
+
+    // 2. グレアム係数（現在株価 ÷ グレアム数）※グレアム数 = √(22.5 × EPS × BPS)
+    if (price != null && price > 0 && eps != null && eps > 0 && bps != null && bps > 0) {
+      const grahamNum = Math.sqrt(22.5 * eps * bps);
+      const ratio = price / grahamNum;
+      let judge = "適正水準";
+      let cls = "fair";
+      let score = 0;
+      if (ratio < 0.8) { judge = "かなり割安"; cls = "very-cheap"; score = 2; }
+      else if (ratio < 1.0) { judge = "割安"; cls = "cheap"; score = 1; }
+      else if (ratio >= 1.3) { judge = "割高"; cls = "expensive"; score = -1; }
+      results.push({
+        key: "graham",
+        name: "グレアム係数",
+        displayVal: `${ratio.toFixed(2)}倍`,
+        sub: `理論株価 ¥${fmtYen(grahamNum, 0)}`,
+        judge,
+        cls,
+        score,
+        formula: "グレアム数(理論株価) ＝ √(22.5 × EPS × BPS)  ／  グレアム係数 ＝ 現在株価 ÷ グレアム数",
+        calc: `算出内訳: 理論株価 √(22.5 × ¥${fmtYen(eps, 1)} × ¥${fmtYen(bps, 1)}) ＝ ¥${fmtYen(grahamNum, 0)} → ¥${fmtYen(price, 1)} ÷ ¥${fmtYen(grahamNum, 0)} ＝ ${ratio.toFixed(2)}倍`,
+        criteria: "判定基準: 0.8倍未満＝かなり割安 ／ 1.0倍未満＝割安 ／ 1.0〜1.3倍＝適正水準 ／ 1.3倍以上＝割高",
+        desc: "EPSとBPSから算出した理論上限株価（グレアム数）に対して、現在株価が何倍の水準にあるかを示します。1.0倍を下回ると理論株価より割安と判定されます。",
+      });
+    } else {
+      results.push({
+        key: "graham",
+        name: "グレアム係数",
+        displayVal: "—",
+        sub: "EPS/BPS不足",
+        judge: "算出対象外",
+        cls: "na",
+        score: null,
+        formula: "グレアム数(理論株価) ＝ √(22.5 × EPS × BPS)  ／  グレアム係数 ＝ 現在株価 ÷ グレアム数",
+        calc: "算出内訳: EPSまたはBPSがマイナス・未取得のため算出できません。",
+        criteria: "判定基準: 0.8倍未満＝かなり割安 ／ 1.0倍未満＝割安 ／ 1.0〜1.3倍＝適正水準 ／ 1.3倍以上＝割高",
+        desc: "EPSとBPSから求める理論株価（グレアム数）に対する現在株価の倍率で、1.0倍未満が割安の目安です。",
+      });
+    }
+
+    // 3. PEGレシオ = PER ÷ EPS成長率(%)
+    const growthInfo = estimateEpsGrowthPct(data);
+    if (per != null && growthInfo && growthInfo.pct > 0.5) {
+      const peg = per / growthInfo.pct;
+      let judge = "適正水準";
+      let cls = "fair";
+      let score = 0;
+      if (peg < 0.7) { judge = "かなり割安"; cls = "very-cheap"; score = 2; }
+      else if (peg < 1.0) { judge = "割安"; cls = "cheap"; score = 1; }
+      else if (peg >= 2.0) { judge = "割高"; cls = "expensive"; score = -1; }
+      else if (peg >= 1.5) { judge = "やや割高"; cls = "expensive"; score = -1; }
+      results.push({
+        key: "peg",
+        name: "PEGレシオ",
+        displayVal: `${peg.toFixed(2)}倍`,
+        sub: `成長率 +${growthInfo.pct.toFixed(1)}%`,
+        judge,
+        cls,
+        score,
+        formula: "PEGレシオ ＝ PER ÷ 利益成長率(%)",
+        calc: `算出内訳: PER ${per.toFixed(2)}倍 ÷ 成長率 ${growthInfo.pct.toFixed(1)}% ＝ ${peg.toFixed(2)}倍（根拠: ${growthInfo.basis}）`,
+        criteria: "判定基準: 0.7未満＝かなり割安 ／ 1.0未満＝割安 ／ 1.0〜1.5＝適正水準 ／ 1.5以上＝やや割高〜割高",
+        desc: "PERを利益成長率で割ることで、成長性を加味した割安度を評価する指標（ピーター・リンチ重視）。高PERの成長株でも成長率が上回れば1倍未満（割安）と判定されます。",
+      });
+    } else {
+      const reason = growthInfo && growthInfo.pct <= 0.5
+        ? `利益成長率が ${growthInfo.pct.toFixed(1)}%（減益または横ばい）のためPEGレシオは算出対象外です。`
+        : "PERまたは利益成長率データが不足しています。";
+      results.push({
+        key: "peg",
+        name: "PEGレシオ",
+        displayVal: "—",
+        sub: growthInfo && growthInfo.pct <= 0.5 ? `成長率 ${growthInfo.pct.toFixed(1)}%` : "データ不足",
+        judge: "算出対象外",
+        cls: "na",
+        score: null,
+        formula: "PEGレシオ ＝ PER ÷ 利益成長率(%)",
+        calc: `算出内訳: ${reason}`,
+        criteria: "判定基準: 0.7未満＝かなり割安 ／ 1.0未満＝割安 ／ 1.0〜1.5＝適正水準 ／ 1.5以上＝やや割高〜割高",
+        desc: "利益成長率を加味したPER指標です。プラスの利益成長がある企業に対して、1倍未満が割安の目安とされます。",
+      });
+    }
+
+    // 4. 株式益利回り = (EPS ÷ 株価) × 100 = 100 ÷ PER
+    let earningsYield = null;
+    let eyCalcText = "";
+    if (eps != null && price != null && price > 0) {
+      earningsYield = (eps / price) * 100;
+      eyCalcText = `算出内訳: (EPS ¥${fmtYen(eps, 1)} ÷ 株価 ¥${fmtYen(price, 1)}) × 100 ＝ ${earningsYield.toFixed(2)}%`;
+    } else if (per != null && per > 0) {
+      earningsYield = 100 / per;
+      eyCalcText = `算出内訳: (1 ÷ PER ${per.toFixed(2)}倍) × 100 ＝ ${earningsYield.toFixed(2)}%`;
+    }
+    if (earningsYield != null && earningsYield > 0) {
+      let judge = "適正水準";
+      let cls = "fair";
+      let score = 0;
+      if (earningsYield >= 10.0) { judge = "かなり割安"; cls = "very-cheap"; score = 2; }
+      else if (earningsYield >= 6.5) { judge = "割安"; cls = "cheap"; score = 1; }
+      else if (earningsYield < 4.0) { judge = "割高"; cls = "expensive"; score = -1; }
+      results.push({
+        key: "ey",
+        name: "株式益利回り",
+        displayVal: `${earningsYield.toFixed(2)}%`,
+        sub: "基準: 6.5%以上で割安",
+        judge,
+        cls,
+        score,
+        formula: "株式益利回り(%) ＝ (EPS ÷ 株価) × 100 ＝ (1 ÷ PER) × 100",
+        calc: eyCalcText,
+        criteria: "判定基準: 10%以上＝かなり割安 ／ 6.5%以上＝割安 ／ 4.0〜6.5%＝適正水準 ／ 4.0%未満＝割高",
+        desc: "株価に対する1株利益の利回り（PERの逆数）です。国債利回り等と比較して株式がどれだけ高い収益率を稼いでいるかを示し、数値が高いほど割安になります。",
+      });
+    } else {
+      results.push({
+        key: "ey",
+        name: "株式益利回り",
+        displayVal: "—",
+        sub: "赤字またはデータ不足",
+        judge: "算出対象外",
+        cls: "na",
+        score: null,
+        formula: "株式益利回り(%) ＝ (EPS ÷ 株価) × 100 ＝ (1 ÷ PER) × 100",
+        calc: "算出内訳: EPSがマイナス（赤字）または未取得のため算出できません。",
+        criteria: "判定基準: 10%以上＝かなり割安 ／ 6.5%以上＝割安 ／ 4.0〜6.5%＝適正水準 ／ 4.0%未満＝割高",
+        desc: "PERの逆数で、株価に対して企業が稼ぐ利益の利回りを表します。高いほど割安です。",
+      });
+    }
+
+    // 5. ネットキャッシュ比率 = (流動資産 + 投資有価証券×0.7 - 負債合計) ÷ 時価総額
+    let ncRatio = m.net_cash_ratio;
+    let ncAmount = m.net_cash;
+    let usedSimpleNC = false;
+    if (ncRatio == null && m.total_cash != null && m.total_debt != null && mcap && mcap > 0) {
+      ncAmount = m.total_cash - m.total_debt;
+      ncRatio = ncAmount / mcap;
+      usedSimpleNC = true;
+    }
+
+    if (ncRatio != null && mcap && mcap > 0) {
+      let judge = "適正水準";
+      let cls = "fair";
+      let score = 0;
+      if (ncRatio >= 1.0) { judge = "超割安"; cls = "very-cheap"; score = 2; }
+      else if (ncRatio >= 0.5) { judge = "割安"; cls = "cheap"; score = 1; }
+      else if (ncRatio < 0.0) { judge = "割高(負債超)"; cls = "expensive"; score = -1; }
+
+      const calcText = usedSimpleNC
+        ? `算出内訳(簡易式・金融業等): (現金 ${fmtOku(m.total_cash)} − 有利子負債 ${fmtOku(m.total_debt)}) ÷ 時価総額 ${fmtOku(mcap)} ＝ ${ncRatio.toFixed(2)} (${(ncRatio * 100).toFixed(1)}%)`
+        : `算出内訳: (流動資産 ${fmtOku(m.current_assets)} ＋ 投資有価証券 ${fmtOku(m.investment_securities || 0)}×0.7 − 負債合計 ${fmtOku(m.total_liabilities)}) ＝ ${fmtOku(ncAmount)} ÷ 時価総額 ${fmtOku(mcap)} ＝ ${ncRatio.toFixed(2)} (${(ncRatio * 100).toFixed(1)}%)`;
+
+      results.push({
+        key: "netcash",
+        name: "ネットキャッシュ比率",
+        displayVal: `${(ncRatio * 100).toFixed(1)}%`,
+        sub: `比率 ${ncRatio.toFixed(2)}倍`,
+        judge,
+        cls,
+        score,
+        formula: "ネットキャッシュ比率 ＝ (流動資産 ＋ 投資有価証券 × 0.7 − 負債合計) ÷ 時価総額",
+        calc: calcText,
+        criteria: "判定基準: 100%(1.0)以上＝超割安 ／ 50%(0.5)以上＝割安 ／ 0〜50%＝適正水準 ／ 0%未満＝割高(負債超過)",
+        desc: "企業の手元流動性（換金性の高い資産から全負債を差し引いた正味キャッシュ）が時価総額の何％を占めるかを示す指標です。100%超は「会社を丸ごと買っても手元キャッシュでお釣りが来る」超割安水準とされます（銀行・商社・装置産業など負債活用型業種はマイナスになりやすい点に留意）。",
+      });
+    } else {
+      results.push({
+        key: "netcash",
+        name: "ネットキャッシュ比率",
+        displayVal: "—",
+        sub: "BSデータ不足",
+        judge: "算出対象外",
+        cls: "na",
+        score: null,
+        formula: "ネットキャッシュ比率 ＝ (流動資産 ＋ 投資有価証券 × 0.7 − 負債合計) ÷ 時価総額",
+        calc: "算出内訳: 流動資産・負債合計などの貸借対照表データが未取得のため算出できません。",
+        criteria: "判定基準: 100%(1.0)以上＝超割安 ／ 50%(0.5)以上＝割安 ／ 0〜50%＝適正水準 ／ 0%未満＝割高",
+        desc: "流動資産と投資有価証券(7割評価)から負債合計を引いた正味キャッシュを時価総額で割ったバリュー指標です。",
+      });
+    }
+
+    return results;
+  }
+
+  function showValuationFormula(key) {
+    const item = currentValuationItems.find((x) => x.key === key);
+    const box = $("valuationFormulaBox");
+    if (!item) {
+      box.classList.add("hidden");
+      return;
+    }
+
+    // 同じ項目を再クリックしたら閉じる
+    if (activeValuationKey === key && !box.classList.contains("hidden")) {
+      activeValuationKey = null;
+      box.classList.add("hidden");
+      document.querySelectorAll("#valuationGrid .val-item").forEach((el) => el.classList.remove("active"));
+      return;
+    }
+
+    activeValuationKey = key;
+    document.querySelectorAll("#valuationGrid .val-item").forEach((el) => {
+      el.classList.toggle("active", el.dataset.valKey === key);
+    });
+
+    $("vfbTitle").textContent = `${item.name}：${item.displayVal}`;
+    const b = $("vfbBadge");
+    b.textContent = item.judge;
+    b.className = `val-badge ${item.cls}`;
+    $("vfbFormula").textContent = item.formula;
+    $("vfbCalc").textContent = item.calc;
+    $("vfbCriteria").textContent = item.criteria;
+    $("vfbDesc").textContent = item.desc;
+    box.classList.remove("hidden");
+  }
+
+  function renderValuationAnalysis(data) {
+    currentValuationItems = computeValuationFormulas(data);
+    activeValuationKey = null;
+    $("valuationFormulaBox").classList.add("hidden");
+
+    // 総合判定サマリー
+    const valid = currentValuationItems.filter((x) => x.score !== null);
+    const cheapCount = valid.filter((x) => x.score > 0).length;
+    const expCount = valid.filter((x) => x.score < 0).length;
+    const avgScore = valid.length ? valid.reduce((a, b) => a + b.score, 0) / valid.length : 0;
+
+    const sumBadge = $("valuationSummaryBadge");
+    if (!valid.length) {
+      sumBadge.textContent = "総合判定: データ不足";
+      sumBadge.className = "val-summary-badge";
+    } else if (avgScore >= 0.6) {
+      sumBadge.textContent = `総合判定: 割安傾向（${cheapCount}/${valid.length}指標が割安）`;
+      sumBadge.className = "val-summary-badge cheap";
+    } else if (avgScore <= -0.4) {
+      sumBadge.textContent = `総合判定: 割高傾向（${expCount}/${valid.length}指標が割高）`;
+      sumBadge.className = "val-summary-badge expensive";
+    } else {
+      sumBadge.textContent = `総合判定: 適正圏（割安${cheapCount} / 割高${expCount}）`;
+      sumBadge.className = "val-summary-badge fair";
+    }
+
+    $("valuationGrid").innerHTML = currentValuationItems
+      .map(
+        (it) => `
+      <button type="button" class="val-item" data-val-key="${escapeHtml(it.key)}">
+        <div class="val-item-head">
+          <span class="val-item-name">${escapeHtml(it.name)}</span>
+          <span class="val-badge ${escapeHtml(it.cls)}">${escapeHtml(it.judge)}</span>
+        </div>
+        <div class="val-item-val">${escapeHtml(it.displayVal)}</div>
+        <div class="val-item-sub">${escapeHtml(it.sub)}</div>
+        <div class="val-item-hint">計算式・内訳を見る ▾</div>
+      </button>`
       )
       .join("");
   }
@@ -1023,6 +1373,7 @@
     $("chartHoverInfo").textContent = defaultSub;
     window.StockCharts.renderPriceChart($("priceChartSvg"), currentPriceHistory, {
       fullPoints: getFullHistoryForPeriod(currentData, currentPeriod),
+      companyData: currentData,
       showMA: Boolean($("maToggle")?.checked),
       showBB: Boolean($("bbToggle")?.checked),
       showIchimoku: Boolean($("ichimokuToggle")?.checked),
@@ -1334,6 +1685,19 @@
       });
     });
     syncSecondaryAxisUI();
+
+    // 割安度カード：各結果クリックで計算式の説明を表示
+    $("valuationGrid").addEventListener("click", (e) => {
+      const btn = e.target.closest(".val-item[data-val-key]");
+      if (btn) {
+        showValuationFormula(btn.dataset.valKey);
+      }
+    });
+    $("vfbClose").addEventListener("click", () => {
+      activeValuationKey = null;
+      $("valuationFormulaBox").classList.add("hidden");
+      document.querySelectorAll("#valuationGrid .val-item").forEach((el) => el.classList.remove("active"));
+    });
 
     // Resize handling
     let resizeTimer = null;

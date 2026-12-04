@@ -1493,6 +1493,188 @@ html, body {
   margin-top: 2px;
 }
 
+/* Valuation Diagnosis (5 Formulas) */
+.valuation-section {
+  margin-bottom: 18px;
+}
+
+.val-summary-badge {
+  font-size: 0.8rem;
+  font-weight: 800;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--surface-alt);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+.val-summary-badge.cheap {
+  background: var(--up-bg);
+  border-color: var(--up);
+  color: var(--up);
+}
+
+.val-summary-badge.fair {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.val-summary-badge.expensive {
+  background: var(--down-bg);
+  border-color: var(--down);
+  color: var(--down);
+}
+
+.val-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  padding: 16px 20px 18px;
+}
+
+.val-item {
+  text-align: left;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--border);
+  border-radius: 13px;
+  padding: 13px 14px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s, transform 0.12s, box-shadow 0.15s;
+  font-family: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+
+.val-item:hover {
+  border-color: var(--primary);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-sm);
+}
+
+.val-item.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.val-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.val-item-name {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.val-item-val {
+  font-size: 1.24rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.val-item-sub {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  min-height: 1.2em;
+}
+
+.val-badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  font-weight: 800;
+  padding: 2px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.val-badge.very-cheap { background: rgba(5, 150, 105, 0.2); color: var(--up); }
+.val-badge.cheap      { background: rgba(8, 145, 178, 0.16); color: #0891b2; }
+.val-badge.fair       { background: var(--primary-soft); color: var(--primary); }
+.val-badge.expensive  { background: var(--down-bg); color: var(--down); }
+.val-badge.na         { background: var(--surface-hover); color: var(--text-muted); }
+
+.val-item-hint {
+  margin-top: auto;
+  padding-top: 4px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.val-formula-box {
+  margin: 0 20px 18px;
+  padding: 15px 18px;
+  background: var(--surface-alt);
+  border: 1.5px solid var(--primary);
+  border-radius: 13px;
+  animation: fadeUp 0.16s ease-out;
+}
+
+.vfb-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.vfb-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.vfb-title-group h4 {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 800;
+}
+
+.vfb-formula {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.86rem;
+  font-weight: 700;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-left: 4px solid var(--primary);
+  border-radius: 8px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+  word-break: break-word;
+}
+
+.vfb-calc {
+  font-size: 0.83rem;
+  font-weight: 700;
+  color: var(--text);
+  margin-bottom: 6px;
+}
+
+.vfb-criteria {
+  font-size: 0.78rem;
+  color: var(--primary);
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.vfb-desc {
+  margin: 0;
+  font-size: 0.81rem;
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
 /* Shikiho Card */
 .shikiho-headline-badge {
   font-size: 0.84rem;
@@ -2100,6 +2282,10 @@ html, body {
     grid-template-columns: 1fr;
   }
 
+  .val-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
   .welcome-features {
     grid-template-columns: 1fr;
   }
@@ -2207,6 +2393,17 @@ html, body {
     grid-template-columns: repeat(2, 1fr);
     padding: 12px 14px 14px;
     gap: 8px;
+  }
+
+  .val-grid {
+    grid-template-columns: repeat(2, 1fr);
+    padding: 12px 14px 14px;
+    gap: 8px;
+  }
+
+  .val-formula-box {
+    margin: 0 14px 14px;
+    padding: 12px 14px;
   }
 
   .quote-strip {

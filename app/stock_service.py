@@ -19,6 +19,7 @@ from app.jp_companies import (
 )
 from app.mindmap_builder import build_company_mindmap
 from app.models import (
+    AnnualDividendPoint,
     CompanyAnalysisResponse,
     ExternalLinks,
     FinancialYear,
@@ -91,7 +92,7 @@ class _YahooFinanceClient:
             p1 = p2 - 50 * 365 * 86400
             url = (
                 f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
-                f"?period1={p1}&period2={p2}&interval=1mo&includePrePost=false"
+                f"?period1={p1}&period2={p2}&interval=1mo&events=div&includePrePost=false"
             )
         else:
             valid_ranges = {
@@ -118,6 +119,51 @@ class _YahooFinanceClient:
         except Exception as exc:
             logger.debug("Yahoo chart fetch error for %s: %s", ticker, exc)
         return {}
+
+    def fetch_fundamentals_timeseries(self, ticker: str) -> Dict[str, List[Tuple[str, float]]]:
+        """Yahoo fundamentals-timeseries API からBS/PL/CF年次データを一括取得"""
+        p2 = int(time.time())
+        p1 = p2 - 10 * 365 * 86400
+        types = ",".join(
+            [
+                "annualCurrentAssets",
+                "annualAvailableForSaleSecurities",
+                "annualInvestmentsAndAdvances",
+                "annualTotalLiabilitiesNetMinorityInterest",
+                "annualTotalAssets",
+                "annualStockholdersEquity",
+                "annualTotalRevenue",
+                "annualOperatingIncome",
+                "annualNetIncome",
+                "annualOperatingCashFlow",
+                "annualFreeCashFlow",
+            ]
+        )
+        url = f"https://query1.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/{ticker}"
+        out: Dict[str, List[Tuple[str, float]]] = {}
+        try:
+            resp = self._client.get(url, params={"type": types, "period1": p1, "period2": p2}, timeout=8.0)
+            if resp.status_code != 200:
+                return {}
+            results = resp.json().get("timeseries", {}).get("result") or []
+            for row in results:
+                meta_types = row.get("meta", {}).get("type") or []
+                if not meta_types:
+                    continue
+                key = meta_types[0]
+                entries = row.get(key) or []
+                parsed: List[Tuple[str, float]] = []
+                for item in entries:
+                    as_of = item.get("asOfDate")
+                    val = _safe_float((item.get("reportedValue") or {}).get("raw"))
+                    if as_of and val is not None:
+                        parsed.append((str(as_of), val))
+                if parsed:
+                    parsed.sort(key=lambda x: x[0])
+                    out[key] = parsed
+        except Exception as exc:
+            logger.debug("Yahoo fundamentals-timeseries error for %s: %s", ticker, exc)
+        return out
 
     def fetch_quote_summary(self, ticker: str) -> Dict[str, Any]:
         modules = ",".join(
@@ -501,8 +547,34 @@ def _parse_chart_points(chart_result: Dict[str, Any]) -> List[PricePoint]:
     return points
 
 
+def _parse_annual_dividends(chart_result: Dict[str, Any]) -> List[AnnualDividendPoint]:
+    """Yahoo chart の events.dividends から年次1株配当額推移を算出"""
+    events = chart_result.get("events") or {}
+    divs = events.get("dividends") or {}
+    if not isinstance(divs, dict) or not divs:
+        return []
+    by_year: Dict[int, float] = {}
+    for _, item in divs.items():
+        if not isinstance(item, dict):
+            continue
+        ts = item.get("date")
+        amt = _safe_float(item.get("amount"))
+        if ts is None or amt is None or amt < 0:
+            continue
+        yr = datetime.fromtimestamp(int(ts), tz=JST).year
+        by_year[yr] = by_year.get(yr, 0.0) + amt
+
+    return [
+        AnnualDividendPoint(year=str(yr), dividend=round(val, 2))
+        for yr, val in sorted(by_year.items())
+    ]
+
+
 def _parse_financial_history(
-    summary: Dict[str, Any], shares_outstanding: Optional[float]
+    summary: Dict[str, Any],
+    shares_outstanding: Optional[float],
+    ts_data: Optional[Dict[str, List[Tuple[str, float]]]] = None,
+    annual_dividends: Optional[List[AnnualDividendPoint]] = None,
 ) -> Tuple[List[FinancialYear], Dict[str, Optional[float]]]:
     history: List[FinancialYear] = []
     extra: Dict[str, Optional[float]] = {
@@ -511,23 +583,45 @@ def _parse_financial_history(
         "equity_ratio": None,
         "operating_cashflow": None,
         "free_cashflow": None,
+        "current_assets": None,
+        "investment_securities": None,
+        "total_liabilities": None,
     }
+    ts_data = ts_data or {}
+    div_by_year: Dict[str, float] = {d.year: d.dividend for d in (annual_dividends or [])}
 
-    inc_list = (
-        summary.get("incomeStatementHistory", {}).get("incomeStatementHistory") or []
-    )
-    # 古い期 -> 新しい期
-    prev_rev: Optional[float] = None
-    for stmt in reversed(inc_list):
-        end_date = stmt.get("endDate", {})
-        period_str = (
-            end_date.get("fmt", "")[:7].replace("-", "/")
-            if isinstance(end_date, dict) and end_date.get("fmt")
-            else "—"
+    # 1. fundamentals-timeseries を優先して過去決算を統合（なければ summary の incomeStatementHistory）
+    by_date: Dict[str, Dict[str, Optional[float]]] = {}
+    for field_key, ts_key in [
+        ("revenue", "annualTotalRevenue"),
+        ("operating_income", "annualOperatingIncome"),
+        ("net_income", "annualNetIncome"),
+    ]:
+        for as_of, val in ts_data.get(ts_key, []):
+            period_key = as_of[:7].replace("-", "/")
+            by_date.setdefault(period_key, {})[field_key] = val
+
+    if not by_date:
+        inc_list = (
+            summary.get("incomeStatementHistory", {}).get("incomeStatementHistory") or []
         )
-        rev = _safe_float(stmt.get("totalRevenue"))
-        op_inc = _safe_float(stmt.get("operatingIncome")) or _safe_float(stmt.get("ebit"))
-        net_inc = _safe_float(stmt.get("netIncome"))
+        for stmt in inc_list:
+            end_date = stmt.get("endDate", {})
+            if isinstance(end_date, dict) and end_date.get("fmt"):
+                period_key = end_date["fmt"][:7].replace("-", "/")
+                by_date[period_key] = {
+                    "revenue": _safe_float(stmt.get("totalRevenue")),
+                    "operating_income": _safe_float(stmt.get("operatingIncome"))
+                    or _safe_float(stmt.get("ebit")),
+                    "net_income": _safe_float(stmt.get("netIncome")),
+                }
+
+    prev_rev: Optional[float] = None
+    for period_str in sorted(by_date.keys()):
+        row = by_date[period_str]
+        rev = row.get("revenue")
+        op_inc = row.get("operating_income")
+        net_inc = row.get("net_income")
         if rev is None and op_inc is None and net_inc is None:
             continue
 
@@ -546,6 +640,17 @@ def _parse_financial_history(
             if net_inc is not None and shares_outstanding and shares_outstanding > 0
             else None
         )
+        yr_key = period_str[:4]
+        dps = div_by_year.get(yr_key)
+        payout = (
+            round((dps / eps_est) * 100.0, 1)
+            if dps is not None and eps_est is not None and eps_est > 0
+            else None
+        )
+        # 異常な外れ値（赤字ギリギリで500%超など）は表示用に上限キャップせず素直に記録しつつ極端値を抑制
+        if payout is not None and payout > 300:
+            payout = round(payout, 1)
+
         prev_rev = rev if rev is not None else prev_rev
         history.append(
             FinancialYear(
@@ -554,31 +659,60 @@ def _parse_financial_history(
                 operating_income=op_inc,
                 net_income=net_inc,
                 eps=eps_est,
+                dividend_per_share=dps,
+                payout_ratio=payout,
                 operating_margin=op_margin,
                 revenue_growth=rev_growth,
             )
         )
 
+    def _latest_ts(key: str) -> Optional[float]:
+        arr = ts_data.get(key)
+        return arr[-1][1] if arr else None
+
+    # 2. BS / CF は timeseries 優先、欠損分は quoteSummary から補完
     bs_list = summary.get("balanceSheetHistory", {}).get("balanceSheetStatements") or []
-    if bs_list:
-        latest_bs = bs_list[0]
-        assets = _safe_float(latest_bs.get("totalAssets"))
-        equity = _safe_float(latest_bs.get("totalStockholderEquity"))
-        extra["total_assets"] = assets
-        extra["total_equity"] = equity
-        if assets and equity is not None and assets > 0:
-            extra["equity_ratio"] = round((equity / assets) * 100.0, 2)
+    latest_bs = bs_list[0] if bs_list else {}
+    assets = _latest_ts("annualTotalAssets") or _safe_float(latest_bs.get("totalAssets"))
+    equity = _latest_ts("annualStockholdersEquity") or _safe_float(
+        latest_bs.get("totalStockholderEquity")
+    )
+    current_assets = _latest_ts("annualCurrentAssets") or _safe_float(
+        latest_bs.get("totalCurrentAssets")
+    )
+    inv_sec = (
+        _latest_ts("annualAvailableForSaleSecurities")
+        or _latest_ts("annualInvestmentsAndAdvances")
+        or _safe_float(latest_bs.get("longTermInvestments"))
+    )
+    total_liab = _latest_ts("annualTotalLiabilitiesNetMinorityInterest") or _safe_float(
+        latest_bs.get("totalLiab")
+    )
+    if total_liab is None and assets is not None and equity is not None:
+        total_liab = max(0.0, assets - equity)
+
+    extra["total_assets"] = assets
+    extra["total_equity"] = equity
+    extra["current_assets"] = current_assets
+    extra["investment_securities"] = inv_sec
+    extra["total_liabilities"] = total_liab
+    if assets and equity is not None and assets > 0:
+        extra["equity_ratio"] = round((equity / assets) * 100.0, 2)
 
     cf_list = summary.get("cashflowStatementHistory", {}).get("cashflowStatements") or []
-    if cf_list:
-        latest_cf = cf_list[0]
-        op_cf = _safe_float(latest_cf.get("totalCashFromOperatingActivities"))
+    latest_cf = cf_list[0] if cf_list else {}
+    op_cf = _latest_ts("annualOperatingCashFlow") or _safe_float(
+        latest_cf.get("totalCashFromOperatingActivities")
+    )
+    fcf = _latest_ts("annualFreeCashFlow")
+    if fcf is None and op_cf is not None:
         capex = _safe_float(latest_cf.get("capitalExpenditures"))
-        extra["operating_cashflow"] = op_cf
-        if op_cf is not None and capex is not None:
-            extra["free_cashflow"] = op_cf + capex if capex < 0 else op_cf - capex
+        if capex is not None:
+            fcf = op_cf + capex if capex < 0 else op_cf - capex
+    extra["operating_cashflow"] = op_cf
+    extra["free_cashflow"] = fcf
 
-    return history[-5:], extra
+    return history[-6:], extra
 
 
 def _parse_major_shareholders(summary: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -721,6 +855,7 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
     chart_res = _YAHOO.fetch_chart(ticker_symbol, period=period)
     chart_50y_res = chart_res if period == "50y" else _YAHOO.fetch_chart(ticker_symbol, period="50y")
     summary = _YAHOO.fetch_quote_summary(ticker_symbol)
+    ts_data = _YAHOO.fetch_fundamentals_timeseries(ticker_symbol)
     news = _YAHOO.fetch_news(ticker_symbol)
 
     price_history = _parse_chart_points(chart_res)
@@ -733,6 +868,7 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
     if price_history_50y:
         _HISTORY_CACHE[(code, "50y")] = (now, price_history_50y)
 
+    annual_dividends = _parse_annual_dividends(chart_50y_res)
     long_term_growth = _compute_long_term_growth(price_history_50y)
 
     chart_meta = chart_res.get("meta") or {}
@@ -799,9 +935,29 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
     )
 
     # 決算推移 & BS/CF抽出
+    market_cap_val = _safe_float(p_mod.get("marketCap")) or _safe_float(sd_mod.get("marketCap"))
     shares_out = _safe_float(ks_mod.get("sharesOutstanding"))
-    financial_history, bs_extra = _parse_financial_history(summary, shares_out)
+    if shares_out is None and market_cap_val and price and price > 0:
+        shares_out = market_cap_val / price
+
+    financial_history, bs_extra = _parse_financial_history(
+        summary, shares_out, ts_data=ts_data, annual_dividends=annual_dividends
+    )
     major_shareholders = _parse_major_shareholders(summary)
+
+    # ネットキャッシュ & ネットキャッシュ比率
+    # ネットキャッシュ = 流動資産 + 投資有価証券 × 0.7 - 負債合計
+    cur_assets = bs_extra.get("current_assets")
+    inv_sec = bs_extra.get("investment_securities")
+    tot_liab = bs_extra.get("total_liabilities")
+    net_cash: Optional[float] = None
+    if cur_assets is not None and tot_liab is not None:
+        net_cash = cur_assets + (inv_sec or 0.0) * 0.7 - tot_liab
+    net_cash_ratio: Optional[float] = (
+        round(net_cash / market_cap_val, 3)
+        if net_cash is not None and market_cap_val and market_cap_val > 0
+        else None
+    )
 
     # 配当利回りの安全な算出
     div_rate = _safe_float(sd_mod.get("dividendRate"))
@@ -815,7 +971,7 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
         div_yield = round(raw_div_yield * 100.0, 2) if raw_div_yield < 0.35 else round(raw_div_yield, 2)
 
     metrics = ValuationMetrics(
-        market_cap=_safe_float(p_mod.get("marketCap")) or _safe_float(sd_mod.get("marketCap")),
+        market_cap=market_cap_val,
         per_trailing=_safe_float(sd_mod.get("trailingPE")),
         per_forward=_safe_float(sd_mod.get("forwardPE")) or _safe_float(ks_mod.get("forwardPE")),
         pbr=_safe_float(ks_mod.get("priceToBook")),
@@ -838,6 +994,12 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
         total_debt=_safe_float(fd_mod.get("totalDebt")),
         total_assets=bs_extra.get("total_assets"),
         total_equity=bs_extra.get("total_equity"),
+        current_assets=cur_assets,
+        investment_securities=inv_sec,
+        total_liabilities=tot_liab,
+        net_cash=net_cash,
+        net_cash_ratio=net_cash_ratio,
+        shares_outstanding=shares_out,
     )
 
     # --- 企業名・業種・四季報風データ ---
@@ -990,6 +1152,7 @@ def get_company_analysis(raw_code: str, period: str = "1y") -> CompanyAnalysisRe
         long_term_growth=long_term_growth,
         mindmap=mindmap,
         price_history=price_history,
+        annual_dividends=annual_dividends,
         news=news,
         external_links=_build_external_links(code, ap_mod.get("website")),
     )

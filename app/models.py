@@ -33,8 +33,15 @@ class FinancialYear(BaseModel):
     operating_income: Optional[float] = None
     net_income: Optional[float] = None
     eps: Optional[float] = None
+    dividend_per_share: Optional[float] = None
+    payout_ratio: Optional[float] = None
     operating_margin: Optional[float] = None
     revenue_growth: Optional[float] = None
+
+
+class AnnualDividendPoint(BaseModel):
+    year: str
+    dividend: float
 
 
 class SegmentItem(BaseModel):
@@ -91,6 +98,12 @@ class ValuationMetrics(BaseModel):
     total_debt: Optional[float] = None
     total_assets: Optional[float] = None
     total_equity: Optional[float] = None
+    current_assets: Optional[float] = None
+    investment_securities: Optional[float] = None
+    total_liabilities: Optional[float] = None
+    net_cash: Optional[float] = None
+    net_cash_ratio: Optional[float] = None
+    shares_outstanding: Optional[float] = None
 
 
 class ShikihoData(BaseModel):
@@ -159,6 +172,7 @@ class CompanyAnalysisResponse(BaseModel):
     long_term_growth: Optional[LongTermGrowth] = None
     mindmap: MindMapNode
     price_history: List[PricePoint] = Field(default_factory=list)
+    annual_dividends: List[AnnualDividendPoint] = Field(default_factory=list)
     news: List[NewsItem] = Field(default_factory=list)
     external_links: ExternalLinks
 

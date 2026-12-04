@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>日本上場企業 マインドマップ &amp; 株価・四季報ダッシュボード</title>
-  <link rel="stylesheet" href="./assets/css/styles.css?v=20261204-2" />
+  <link rel="stylesheet" href="./assets/css/styles.css?v=20261204-3" />
 </head>
 <body>
   <!-- ヘッダー（証券コード検索バー） -->
@@ -327,6 +327,22 @@
                   <input type="radio" name="secondaryAxis" value="returnPct" />
                   <span>騰落率(%)</span>
                 </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="dividend" />
+                  <span>配当額(棒)</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="payout" />
+                  <span>配当性向(棒)</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="eps" />
+                  <span>EPS(線)</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="marketCap" />
+                  <span>時価総額(線)</span>
+                </label>
               </div>
             </div>
 
@@ -367,6 +383,35 @@
             </div>
             <div class="kpi-grid" id="kpiGrid">
               <!-- JSで描画 -->
+            </div>
+          </article>
+        </div>
+
+        <!-- 割安度診断カード（5つの計算式・クリックで計算式説明表示） -->
+        <div class="valuation-section" data-tab-group="stock">
+          <article class="card valuation-card">
+            <div class="card-header">
+              <div>
+                <h3>割安度診断（5つの計算式）</h3>
+                <span class="card-sub">各指標をクリック・タップすると計算式と算出内訳を表示します</span>
+              </div>
+              <span class="val-summary-badge" id="valuationSummaryBadge">—</span>
+            </div>
+            <div class="val-grid" id="valuationGrid">
+              <!-- JSで5指標を描画 -->
+            </div>
+            <div class="val-formula-box hidden" id="valuationFormulaBox" role="region" aria-live="polite">
+              <div class="vfb-header">
+                <div class="vfb-title-group">
+                  <h4 id="vfbTitle">—</h4>
+                  <span class="val-badge" id="vfbBadge">—</span>
+                </div>
+                <button type="button" id="vfbClose" class="ndp-close" aria-label="計算式の説明を閉じる">×</button>
+              </div>
+              <div class="vfb-formula" id="vfbFormula">—</div>
+              <div class="vfb-calc" id="vfbCalc">—</div>
+              <div class="vfb-criteria" id="vfbCriteria">—</div>
+              <p class="vfb-desc" id="vfbDesc">—</p>
             </div>
           </article>
         </div>
@@ -546,8 +591,8 @@
     </div>
   </div>
 
-  <script src="./assets/js/mindmap.js?v=20261204-2"></script>
-  <script src="./assets/js/charts.js?v=20261204-2"></script>
-  <script src="./assets/js/app.js?v=20261204-2"></script>
+  <script src="./assets/js/mindmap.js?v=20261204-3"></script>
+  <script src="./assets/js/charts.js?v=20261204-3"></script>
+  <script src="./assets/js/app.js?v=20261204-3"></script>
 </body>
 </html>
