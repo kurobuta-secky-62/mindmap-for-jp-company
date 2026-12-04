@@ -79,6 +79,7 @@ html, body {
   color: var(--text);
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
 }
 
 .hidden {
@@ -507,6 +508,8 @@ html, body {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .card-header {
@@ -2361,25 +2364,51 @@ html, body {
     font-size: 0.72rem;
   }
 
+  .chart-controls {
+    gap: 6px;
+  }
+
+  .period-group {
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
   .chart-subcontrols {
     padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .chart-overlay-row {
+    gap: 6px 10px;
   }
 
   .chart-radio-row {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    overflow-x: visible;
   }
 
-  .chart-radio-row::-webkit-scrollbar {
-    display: none;
+  .chart-radio-row .cs-label {
+    width: 100%;
+    margin-bottom: 1px;
+  }
+
+  .radio-pill {
+    padding: 4px 8px;
+    font-size: 0.7rem;
+    gap: 4px;
+  }
+
+  .radio-pill input[type="radio"] {
+    width: 12px;
+    height: 12px;
   }
 
   .price-chart-wrap {
     height: 335px;
-    padding: 10px 8px 4px;
+    padding: 10px 6px 4px;
   }
 
   .node-detail-panel {

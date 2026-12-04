@@ -268,7 +268,7 @@
     const isLong = period === "3y" || period === "5y" || isUltraLong;
 
     const rect = svgEl.getBoundingClientRect();
-    const W = Math.max(320, Math.round(rect.width || 660));
+    const W = Math.max(260, Math.round(rect.width || 660));
     const H = Math.max(290, Math.round(rect.height || 345));
     svgEl.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
@@ -748,30 +748,49 @@
         subHeaderText = "第2軸: 時価総額データがありません";
       }
     } else if (secondaryAxis === "dividend") {
-      // 年次1株配当額（棒グラフ）
-      let items = (companyData?.annual_dividends || []).map((d) => ({
-        label: String(d.year),
-        val: Number(d.dividend),
-      })).filter((d) => !Number.isNaN(d.val) && d.val >= 0);
-
-      if (!items.length && companyData?.metrics?.dividend_rate != null) {
-        items = [{ label: "直近", val: Number(companyData.metrics.dividend_rate) }];
+      // 年次1株配当額（棒グラフ）— 第1軸の時間軸(xAt)に厳密同期
+      const divMap = new Map();
+      (companyData?.annual_dividends || []).forEach((d) => {
+        const v = Number(d.dividend);
+        if (!Number.isNaN(v) && v >= 0) divMap.set(String(d.year), v);
+      });
+      if (!divMap.size && companyData?.metrics?.dividend_rate != null) {
+        const lastYr = points[points.length - 1].date.slice(0, 4);
+        divMap.set(lastYr, Number(companyData.metrics.dividend_rate));
       }
-      // 表示しやすいよう直近最大12年分を表示
-      if (items.length > 12) items = items.slice(-12);
 
-      if (items.length) {
-        const maxD = Math.max(1, ...items.map((d) => d.val)) * 1.18;
-        const ySub = (v) => subTop + ((maxD - v) / maxD) * (subH - 12);
+      // 第1軸(points)の連続する年グループ [startIdx, endIdx] を抽出
+      const yearGroups = [];
+      points.forEach((p, i) => {
+        const yr = p.date.slice(0, 4);
+        const lastG = yearGroups[yearGroups.length - 1];
+        if (lastG && lastG.year === yr) {
+          lastG.endIdx = i;
+        } else {
+          yearGroups.push({ year: yr, startIdx: i, endIdx: i, val: divMap.has(yr) ? divMap.get(yr) : null });
+        }
+      });
+
+      // 各ポイントのホバー用配列
+      const divPerPoint = points.map((p) => {
+        const yr = p.date.slice(0, 4);
+        return divMap.has(yr) ? divMap.get(yr) : null;
+      });
+      const visibleGroups = yearGroups.filter((g) => g.val !== null);
+
+      if (visibleGroups.length) {
+        const maxD = Math.max(1, ...visibleGroups.map((g) => g.val)) * 1.18;
+        const ySub = (v) => subTop + ((maxD - v) / maxD) * subH;
         drawSubAxisTicks([0, maxD / 2, maxD], ySub, (v) => `¥${Math.round(v)}`);
 
-        const stepW = plotW / items.length;
-        const barW = Math.max(8, Math.min(28, stepW * 0.56));
-        const baseY = subTop + subH - 12;
-
-        items.forEach((it, idx) => {
-          const cx = pad.left + stepW * idx + stepW / 2;
-          const yTop = ySub(it.val);
+        const baseY = subTop + subH;
+        visibleGroups.forEach((g) => {
+          const x1 = xAt(g.startIdx);
+          const x2 = xAt(g.endIdx);
+          const spanW = Math.max(4, x2 - x1);
+          const barW = visibleGroups.length <= 2 ? Math.max(12, spanW * 0.88) : Math.max(3, spanW * 0.76);
+          const cx = (x1 + x2) / 2;
+          const yTop = ySub(g.val);
           const bh = Math.max(2, baseY - yTop);
           svgEl.appendChild(
             el("rect", {
@@ -780,52 +799,78 @@
               width: barW,
               height: bh,
               fill: "#059669",
-              opacity: 0.85,
-              rx: 3,
+              opacity: 0.72,
+              rx: 2,
             })
           );
-          if (items.length <= 12) {
+          if (barW >= 20) {
             const vLbl = el("text", {
               x: cx,
-              y: Math.max(subTop + 8, yTop - 3),
+              y: Math.max(subTop + 9, yTop - 3),
               "text-anchor": "middle",
               fill: textCol,
               "font-size": 8.6,
               "font-weight": "700",
             });
-            vLbl.textContent = it.val >= 100 ? Math.round(it.val) : it.val.toFixed(1);
+            vLbl.textContent = `¥${g.val >= 100 ? Math.round(g.val) : g.val.toFixed(1)}`;
             svgEl.appendChild(vLbl);
-
-            const yrLbl = el("text", {
-              x: cx,
-              y: subTop + subH - 1,
-              "text-anchor": "middle",
-              fill: textCol,
-              "font-size": 8.5,
-            });
-            yrLbl.textContent = it.label.length === 4 ? `'${it.label.slice(2)}` : it.label;
-            svgEl.appendChild(yrLbl);
           }
         });
-        const latest = items[items.length - 1];
-        subHeaderText = `第2軸: 年間配当額 (棒グラフ・直近${items.length}年)  最新(${latest.label}) ¥${latest.val.toFixed(1)}`;
-        getSubHoverText = () => `最新配当額 ¥${latest.val.toFixed(1)} (${latest.label}年)`;
+        const latest = visibleGroups[visibleGroups.length - 1];
+        subHeaderText = `第2軸: 年間配当額 (棒・横軸同期)  最新(${latest.year}年) ¥${latest.val.toFixed(1)}`;
+        getSubHoverText = (i) => {
+          const v = divPerPoint[i];
+          const yr = points[i].date.slice(0, 4);
+          return v !== null ? `年間配当額(${yr}年) ¥${v.toFixed(1)}` : "年間配当額 データなし";
+        };
       } else {
-        subHeaderText = "第2軸: 配当額履歴データがありません（無配または非開示）";
+        subHeaderText = "第2軸: 表示期間内の配当額データがありません";
       }
     } else if (secondaryAxis === "payout") {
-      // 配当性向（棒グラフ）
-      let items = (companyData?.shikiho?.financial_history || [])
-        .filter((f) => f.payout_ratio != null && !Number.isNaN(f.payout_ratio))
-        .map((f) => ({ label: f.period, val: Number(f.payout_ratio) }));
+      // 配当性向（棒グラフ）— 第1軸の時間軸(xAt)に決算期区間を厳密同期
+      const fyList = (companyData?.shikiho?.financial_history || [])
+        .filter((f) => f.payout_ratio != null && !Number.isNaN(f.payout_ratio) && /^\d{4}\/\d{2}$/.test(f.period))
+        .map((f) => {
+          const [y, m] = f.period.split("/").map(Number);
+          const endYm = `${y}-${String(m).padStart(2, "0")}`;
+          const startYm = `${y - 1}-${String(m).padStart(2, "0")}`;
+          return { period: f.period, startYm, endYm, val: Number(f.payout_ratio) };
+        })
+        .sort((a, b) => a.endYm.localeCompare(b.endYm));
 
-      if (!items.length && companyData?.metrics?.payout_ratio != null) {
-        items = [{ label: "直近", val: Number(companyData.metrics.payout_ratio) }];
-      }
+      // 各ポイントに該当決算期を割り当て（直近決算期以降は最新決算期を適用）
+      const mapPointToFy = (dateStr) => {
+        const ym = dateStr.slice(0, 7);
+        for (const fy of fyList) {
+          if (ym > fy.startYm && ym <= fy.endYm) return fy;
+        }
+        // 最新決算期末より新しい日付には直近決算期を適用（最大1年先まで）
+        if (fyList.length) {
+          const latest = fyList[fyList.length - 1];
+          const [ly, lm] = latest.period.split("/").map(Number);
+          const nextYm = `${ly + 1}-${String(lm).padStart(2, "0")}`;
+          if (ym > latest.endYm && ym <= nextYm) return latest;
+        }
+        return null;
+      };
 
-      if (items.length) {
-        const maxP = Math.max(60, ...items.map((d) => d.val)) * 1.15;
-        const ySub = (v) => subTop + ((maxP - v) / maxP) * (subH - 12);
+      const fyGroups = [];
+      const payoutPerPoint = [];
+      points.forEach((p, i) => {
+        const fy = mapPointToFy(p.date);
+        payoutPerPoint.push(fy);
+        if (!fy) return;
+        const lastG = fyGroups[fyGroups.length - 1];
+        if (lastG && lastG.period === fy.period) {
+          lastG.endIdx = i;
+        } else {
+          fyGroups.push({ period: fy.period, startIdx: i, endIdx: i, val: fy.val });
+        }
+      });
+
+      if (fyGroups.length) {
+        const maxP = Math.max(60, ...fyGroups.map((g) => g.val)) * 1.15;
+        const ySub = (v) => subTop + ((maxP - v) / maxP) * subH;
         drawSubAxisTicks([0, 30, Math.round(maxP)], ySub, (v) => `${Math.round(v)}%`);
         if (30 < maxP) {
           svgEl.appendChild(
@@ -833,13 +878,14 @@
           );
         }
 
-        const stepW = plotW / items.length;
-        const barW = Math.max(12, Math.min(34, stepW * 0.45));
-        const baseY = subTop + subH - 12;
-
-        items.forEach((it, idx) => {
-          const cx = pad.left + stepW * idx + stepW / 2;
-          const clamped = Math.max(0, it.val);
+        const baseY = subTop + subH;
+        fyGroups.forEach((g) => {
+          const x1 = xAt(g.startIdx);
+          const x2 = xAt(g.endIdx);
+          const spanW = Math.max(6, x2 - x1);
+          const barW = fyGroups.length <= 2 ? Math.max(12, spanW * 0.88) : Math.max(5, spanW * 0.76);
+          const cx = (x1 + x2) / 2;
+          const clamped = Math.max(0, g.val);
           const yTop = ySub(clamped);
           const bh = Math.max(2, baseY - yTop);
           svgEl.appendChild(
@@ -849,111 +895,124 @@
               width: barW,
               height: bh,
               fill: clamped > 80 ? "#f59e0b" : "#0891b2",
-              opacity: 0.85,
-              rx: 3,
+              opacity: 0.76,
+              rx: 2,
             })
           );
-          const vLbl = el("text", {
-            x: cx,
-            y: Math.max(subTop + 8, yTop - 3),
-            "text-anchor": "middle",
-            fill: textCol,
-            "font-size": 9,
-            "font-weight": "700",
-          });
-          vLbl.textContent = `${it.val.toFixed(1)}%`;
-          svgEl.appendChild(vLbl);
-
-          const pLbl = el("text", {
-            x: cx,
-            y: subTop + subH - 1,
-            "text-anchor": "middle",
-            fill: textCol,
-            "font-size": 8.6,
-          });
-          pLbl.textContent = it.label;
-          svgEl.appendChild(pLbl);
+          if (barW >= 24) {
+            const vLbl = el("text", {
+              x: cx,
+              y: Math.max(subTop + 9, yTop - 3),
+              "text-anchor": "middle",
+              fill: textCol,
+              "font-size": 8.6,
+              "font-weight": "700",
+            });
+            vLbl.textContent = `${g.val.toFixed(1)}%`;
+            svgEl.appendChild(vLbl);
+          }
         });
-        const latest = items[items.length - 1];
-        subHeaderText = `第2軸: 配当性向 (棒グラフ)  最新(${latest.label}) ${latest.val.toFixed(1)}%`;
-        getSubHoverText = () => `最新配当性向 ${latest.val.toFixed(1)}% (${latest.label})`;
+        const latest = fyGroups[fyGroups.length - 1];
+        subHeaderText = `第2軸: 配当性向 (棒・横軸同期)  最新(${latest.period}期) ${latest.val.toFixed(1)}%`;
+        getSubHoverText = (i) => {
+          const fy = payoutPerPoint[i];
+          return fy ? `配当性向(${fy.period}期) ${fy.val.toFixed(1)}%` : "配当性向 該当決算データなし";
+        };
       } else {
-        subHeaderText = "第2軸: 配当性向データがありません";
+        subHeaderText = "第2軸: 表示期間内の配当性向データがありません";
       }
     } else if (secondaryAxis === "eps") {
-      // EPS（折れ線グラフ）
-      let items = (companyData?.shikiho?.financial_history || [])
-        .filter((f) => f.eps != null && !Number.isNaN(f.eps))
-        .map((f) => ({ label: f.period, val: Number(f.eps) }));
+      // EPS（折れ線グラフ）— 第1軸の時間軸(xAt)に決算期区間を厳密同期
+      const fyList = (companyData?.shikiho?.financial_history || [])
+        .filter((f) => f.eps != null && !Number.isNaN(f.eps) && /^\d{4}\/\d{2}$/.test(f.period))
+        .map((f) => {
+          const [y, m] = f.period.split("/").map(Number);
+          const endYm = `${y}-${String(m).padStart(2, "0")}`;
+          const startYm = `${y - 1}-${String(m).padStart(2, "0")}`;
+          return { period: f.period, startYm, endYm, val: Number(f.eps) };
+        })
+        .sort((a, b) => a.endYm.localeCompare(b.endYm));
 
-      if (!items.length && companyData?.metrics?.eps_trailing != null) {
-        items = [{ label: "実績", val: Number(companyData.metrics.eps_trailing) }];
-      }
+      const mapPointToEps = (dateStr) => {
+        const ym = dateStr.slice(0, 7);
+        for (const fy of fyList) {
+          if (ym > fy.startYm && ym <= fy.endYm) return fy;
+        }
+        if (fyList.length) {
+          const latest = fyList[fyList.length - 1];
+          const [ly, lm] = latest.period.split("/").map(Number);
+          const nextYm = `${ly + 1}-${String(lm).padStart(2, "0")}`;
+          if (ym > latest.endYm && ym <= nextYm) return latest;
+        }
+        return null;
+      };
 
-      if (items.length) {
-        let minE = Math.min(0, ...items.map((d) => d.val));
-        let maxE = Math.max(1, ...items.map((d) => d.val));
-        const padE = (maxE - minE) * 0.18 || 10;
+      const epsPerPoint = points.map((p) => mapPointToEps(p.date));
+      const epsSeries = epsPerPoint.map((fy) => (fy ? fy.val : null));
+      const validVals = epsSeries.filter((v) => v !== null);
+
+      // 各決算期の中心位置（丸点・値ラベル用）
+      const fyNodes = [];
+      epsPerPoint.forEach((fy, i) => {
+        if (!fy) return;
+        const lastN = fyNodes[fyNodes.length - 1];
+        if (lastN && lastN.period === fy.period) {
+          lastN.endIdx = i;
+        } else {
+          fyNodes.push({ period: fy.period, startIdx: i, endIdx: i, val: fy.val });
+        }
+      });
+
+      if (validVals.length) {
+        let minE = Math.min(0, ...validVals);
+        let maxE = Math.max(1, ...validVals);
+        const padE = (maxE - minE) * 0.16 || 10;
         maxE += padE;
         if (minE < 0) minE -= padE * 0.5;
-        const ySub = (v) => subTop + ((maxE - v) / (maxE - minE)) * (subH - 12);
+        const ySub = (v) => subTop + ((maxE - v) / (maxE - minE)) * subH;
         drawSubAxisTicks([minE, (minE + maxE) / 2, maxE], ySub, (v) => `¥${Math.round(v)}`);
         if (minE < 0 && maxE > 0) {
           svgEl.appendChild(el("line", { x1: pad.left, y1: ySub(0), x2: pad.left + plotW, y2: ySub(0), stroke: sepCol }));
         }
 
-        const stepW = plotW / items.length;
-        const pts = items.map((it, idx) => ({
-          x: pad.left + stepW * idx + stepW / 2,
-          y: ySub(it.val),
-          val: it.val,
-          label: it.label,
-        }));
+        // 第1軸の各日付座標(xAt)に完全一致した折れ線を描画
+        drawLineSeries(svgEl, epsSeries, xAt, ySub, "#2563eb", 2.1, 0.95);
 
-        if (pts.length >= 2) {
-          const dStr = pts.map((pt, i) => `${i === 0 ? "M" : "L"} ${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(" ");
-          svgEl.appendChild(
-            el("path", { d: dStr, fill: "none", stroke: "#2563eb", "stroke-width": 2.2, "stroke-linejoin": "round" })
-          );
-        }
-
-        pts.forEach((pt) => {
+        fyNodes.forEach((node) => {
+          const cx = (xAt(node.startIdx) + xAt(node.endIdx)) / 2;
+          const cy = ySub(node.val);
           svgEl.appendChild(
             el("circle", {
-              cx: pt.x,
-              cy: pt.y,
-              r: 4,
-              fill: pt.val >= 0 ? "#2563eb" : "#e11d48",
+              cx,
+              cy,
+              r: 3.8,
+              fill: node.val >= 0 ? "#2563eb" : "#e11d48",
               stroke: dark ? "#0f172a" : "#ffffff",
               "stroke-width": 1.6,
             })
           );
-          const vLbl = el("text", {
-            x: pt.x,
-            y: Math.max(subTop + 9, pt.y - 7),
-            "text-anchor": "middle",
-            fill: textCol,
-            "font-size": 9,
-            "font-weight": "700",
-          });
-          vLbl.textContent = `¥${Math.round(pt.val).toLocaleString()}`;
-          svgEl.appendChild(vLbl);
-
-          const pLbl = el("text", {
-            x: pt.x,
-            y: subTop + subH - 1,
-            "text-anchor": "middle",
-            fill: textCol,
-            "font-size": 8.6,
-          });
-          pLbl.textContent = pt.label;
-          svgEl.appendChild(pLbl);
+          if (xAt(node.endIdx) - xAt(node.startIdx) >= 24 || fyNodes.length <= 4) {
+            const vLbl = el("text", {
+              x: cx,
+              y: Math.max(subTop + 9, cy - 6),
+              "text-anchor": "middle",
+              fill: textCol,
+              "font-size": 8.6,
+              "font-weight": "700",
+            });
+            vLbl.textContent = `¥${Math.round(node.val).toLocaleString()}`;
+            svgEl.appendChild(vLbl);
+          }
         });
-        const latest = items[items.length - 1];
-        subHeaderText = `第2軸: EPS 1株当たり純利益 (折れ線)  最新(${latest.label}) ¥${latest.val.toFixed(1)}`;
-        getSubHoverText = () => `最新EPS ¥${latest.val.toFixed(1)} (${latest.label})`;
+
+        const latest = fyNodes[fyNodes.length - 1];
+        subHeaderText = `第2軸: EPS 1株当たり純利益 (折れ線・横軸同期)  最新(${latest.period}期) ¥${latest.val.toFixed(1)}`;
+        getSubHoverText = (i) => {
+          const fy = epsPerPoint[i];
+          return fy ? `EPS(${fy.period}期) ¥${fy.val.toFixed(1)}` : "EPS 該当決算データなし";
+        };
       } else {
-        subHeaderText = "第2軸: EPS推移データがありません";
+        subHeaderText = "第2軸: 表示期間内のEPS推移データがありません";
       }
     }
 
