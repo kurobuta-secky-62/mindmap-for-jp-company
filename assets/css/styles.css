@@ -1217,10 +1217,28 @@ html, body {
 }
 
 /* Price Chart */
+.chart-card-header {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.chart-title-row {
+  width: 100%;
+}
+
+.chart-hover-info {
+  min-height: 1.3em;
+  font-variant-numeric: tabular-nums;
+  word-break: break-word;
+}
+
 .chart-controls {
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -1315,6 +1333,7 @@ html, body {
   color: var(--text);
 }
 
+.radio-pill.checked,
 .radio-pill:has(input[type="radio"]:checked) {
   border-color: var(--primary);
   background: var(--primary-soft);

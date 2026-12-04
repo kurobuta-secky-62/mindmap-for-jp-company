@@ -296,15 +296,42 @@
     const isUpOverall = closes[closes.length - 1] >= closes[0];
     const lineColor = isUpOverall ? "#059669" : "#e11d48";
 
+    // 1M/3M等の短期間でも途切れず描画できるよう、フル履歴(fullPoints)で指標計算してから末尾をスライス
+    const calcPts =
+      Array.isArray(options.fullPoints) && options.fullPoints.length >= points.length
+        ? options.fullPoints
+        : points;
+    const calcCloses = calcPts.map((p) => p.close);
+    const sliceTail = (arr) => arr.slice(arr.length - points.length);
+
     // 主軸オーバーレイ計算
     const maShortWin = isUltraLong ? 6 : 5;
     const maMidWin = isUltraLong ? 12 : 25;
     const maLongWin = isUltraLong ? 36 : 75;
-    const maShort = showMA ? calcSMA(closes, maShortWin) : [];
-    const maMid = showMA ? calcSMA(closes, maMidWin) : [];
-    const maLong = showMA ? calcSMA(closes, maLongWin) : [];
-    const bb = showBB ? calcBollinger(closes, 20, 2) : null;
-    const ichi = showIchimoku ? calcIchimoku(points) : null;
+    const maShort = showMA ? sliceTail(calcSMA(calcCloses, maShortWin)) : [];
+    const maMid = showMA ? sliceTail(calcSMA(calcCloses, maMidWin)) : [];
+    const maLong = showMA ? sliceTail(calcSMA(calcCloses, maLongWin)) : [];
+
+    let bb = null;
+    if (showBB) {
+      const fullBB = calcBollinger(calcCloses, 20, 2);
+      bb = {
+        mid: sliceTail(fullBB.mid),
+        upper: sliceTail(fullBB.upper),
+        lower: sliceTail(fullBB.lower),
+      };
+    }
+
+    let ichi = null;
+    if (showIchimoku) {
+      const fullIchi = calcIchimoku(calcPts);
+      ichi = {
+        tenkan: sliceTail(fullIchi.tenkan),
+        kijun: sliceTail(fullIchi.kijun),
+        spanA: sliceTail(fullIchi.spanA),
+        spanB: sliceTail(fullIchi.spanB),
+      };
+    }
 
     // 主軸Yレンジ計算
     const allMainVals = [];
@@ -529,7 +556,7 @@
     if (secondaryAxis === "volume") {
       const vols = points.map((p) => p.volume || 0);
       const maxVol = Math.max(1, ...vols);
-      const volMA = calcSMA(vols, 5);
+      const volMA = sliceTail(calcSMA(calcPts.map((p) => p.volume || 0), 5));
       const ySub = (v) => subTop + ((maxVol - v) / maxVol) * subH;
       drawSubAxisTicks([0, maxVol / 2, maxVol], ySub, fmtCompactShares);
 
@@ -575,7 +602,7 @@
       subHeaderText = `第2軸: 概算売買代金 (最新 ${fmtCompactOku(turns[turns.length - 1])}円)`;
       getSubHoverText = (i) => `売買代金 ${fmtCompactOku(turns[i])}円`;
     } else if (secondaryAxis === "rsi") {
-      const rsi = calcRSI(closes, 14);
+      const rsi = sliceTail(calcRSI(calcCloses, 14));
       const ySub = (v) => subTop + ((100 - v) / 100) * subH;
       // 30-70帯
       svgEl.appendChild(
@@ -595,7 +622,10 @@
       subHeaderText = `第2軸: RSI(14)  最新 ${lastR !== null ? lastR.toFixed(1) + "%" : "—"} (70%買われすぎ / 30%売られすぎ)`;
       getSubHoverText = (i) => `RSI(14) ${rsi[i] !== null ? rsi[i].toFixed(1) + "%" : "—"}`;
     } else if (secondaryAxis === "macd") {
-      const { macd, signal, hist } = calcMACD(closes, 12, 26, 9);
+      const fullMacd = calcMACD(calcCloses, 12, 26, 9);
+      const macd = sliceTail(fullMacd.macd);
+      const signal = sliceTail(fullMacd.signal);
+      const hist = sliceTail(fullMacd.hist);
       const allM = [...macd, ...signal, ...hist].filter((v) => v !== null);
       const maxAbs = Math.max(1, ...allM.map((v) => Math.abs(v))) * 1.12;
       const ySub = (v) => subTop + ((maxAbs - v) / (maxAbs * 2)) * subH;
@@ -625,7 +655,9 @@
       getSubHoverText = (i) =>
         `MACD ${macd[i] !== null ? macd[i].toFixed(1) : "—"} / Sig ${signal[i] !== null ? signal[i].toFixed(1) : "—"}`;
     } else if (secondaryAxis === "stoch") {
-      const { kLine, dLine } = calcStochastics(points, 9, 3);
+      const fullStoch = calcStochastics(calcPts, 9, 3);
+      const kLine = sliceTail(fullStoch.kLine);
+      const dLine = sliceTail(fullStoch.dLine);
       const ySub = (v) => subTop + ((100 - v) / 100) * subH;
       drawSubAxisTicks([20, 50, 80], ySub, (v) => `${v}%`);
       svgEl.appendChild(el("line", { x1: pad.left, y1: ySub(80), x2: pad.left + plotW, y2: ySub(80), stroke: "#e11d48", "stroke-dasharray": "3 3", opacity: 0.65 }));
@@ -639,7 +671,7 @@
         `%K ${kLine[i] !== null ? kLine[i].toFixed(1) + "%" : "—"} / %D ${dLine[i] !== null ? dLine[i].toFixed(1) + "%" : "—"}`;
     } else if (secondaryAxis === "deviation") {
       const devPeriod = isUltraLong ? 12 : 25;
-      const dev = calcDeviation(closes, devPeriod);
+      const dev = sliceTail(calcDeviation(calcCloses, devPeriod));
       const vals = dev.filter((v) => v !== null);
       const maxAbs = Math.max(5, ...vals.map((v) => Math.abs(v))) * 1.15;
       const ySub = (v) => subTop + ((maxAbs - v) / (maxAbs * 2)) * subH;
@@ -651,7 +683,7 @@
       getSubHoverText = (i) =>
         `乖離率 ${dev[i] !== null ? (dev[i] >= 0 ? "+" : "") + dev[i].toFixed(2) + "%" : "—"}`;
     } else if (secondaryAxis === "psych") {
-      const psy = calcPsychological(closes, 12);
+      const psy = sliceTail(calcPsychological(calcCloses, 12));
       const ySub = (v) => subTop + ((100 - v) / 100) * subH;
       drawSubAxisTicks([25, 50, 75], ySub, (v) => `${v}%`);
       svgEl.appendChild(el("line", { x1: pad.left, y1: ySub(75), x2: pad.left + plotW, y2: ySub(75), stroke: "#e11d48", "stroke-dasharray": "3 3", opacity: 0.65 }));

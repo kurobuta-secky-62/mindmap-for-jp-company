@@ -991,13 +991,41 @@
     return "グラフにカーソル・指を合わせて詳細表示";
   }
 
+  function getFullHistoryForPeriod(data, period) {
+    if (!data) return currentPriceHistory;
+    if (period === "50y" && Array.isArray(data.price_history_50y) && data.price_history_50y.length) {
+      return data.price_history_50y;
+    }
+    if ((period === "3y" || period === "5y") && Array.isArray(data.price_history_5y) && data.price_history_5y.length) {
+      return data.price_history_5y;
+    }
+    if (Array.isArray(data.price_history) && data.price_history.length >= currentPriceHistory.length) {
+      return data.price_history;
+    }
+    return currentPriceHistory;
+  }
+
+  function syncSecondaryAxisUI() {
+    const checkedRadio = document.querySelector('input[name="secondaryAxis"]:checked');
+    if (checkedRadio) {
+      currentSecondaryAxis = checkedRadio.value || "volume";
+    }
+    document.querySelectorAll("#secondaryAxisGroup .radio-pill").forEach((pill) => {
+      const inp = pill.querySelector('input[type="radio"]');
+      pill.classList.toggle("checked", Boolean(inp && inp.checked));
+    });
+  }
+
   function redrawPriceChart() {
+    if (!currentPriceHistory || currentPriceHistory.length < 2) return;
+    syncSecondaryAxisUI();
     const defaultSub = getDefaultChartSubtitle();
     $("chartHoverInfo").textContent = defaultSub;
     window.StockCharts.renderPriceChart($("priceChartSvg"), currentPriceHistory, {
-      showMA: $("maToggle").checked,
-      showBB: $("bbToggle").checked,
-      showIchimoku: $("ichimokuToggle").checked,
+      fullPoints: getFullHistoryForPeriod(currentData, currentPeriod),
+      showMA: Boolean($("maToggle")?.checked),
+      showBB: Boolean($("bbToggle")?.checked),
+      showIchimoku: Boolean($("ichimokuToggle")?.checked),
       chartStyle: currentChartStyle,
       secondaryAxis: currentSecondaryAxis,
       period: currentPeriod,
@@ -1288,15 +1316,24 @@
         redrawPriceChart();
       });
     });
-    $("maToggle").addEventListener("change", () => redrawPriceChart());
-    $("bbToggle").addEventListener("change", () => redrawPriceChart());
-    $("ichimokuToggle").addEventListener("change", () => redrawPriceChart());
-    $("secondaryAxisGroup").addEventListener("change", (e) => {
-      if (e.target && e.target.name === "secondaryAxis") {
-        currentSecondaryAxis = e.target.value || "volume";
-        redrawPriceChart();
+
+    ["maToggle", "bbToggle", "ichimokuToggle"].forEach((id) => {
+      const el = $(id);
+      if (el) {
+        el.addEventListener("change", () => redrawPriceChart());
       }
     });
+
+    document.querySelectorAll('input[name="secondaryAxis"]').forEach((radio) => {
+      radio.addEventListener("change", () => {
+        if (radio.checked) {
+          currentSecondaryAxis = radio.value || "volume";
+          syncSecondaryAxisUI();
+          redrawPriceChart();
+        }
+      });
+    });
+    syncSecondaryAxisUI();
 
     // Resize handling
     let resizeTimer = null;

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
   <title>日本上場企業 マインドマップ &amp; 株価・四季報ダッシュボード</title>
-  <link rel="stylesheet" href="./assets/css/styles.css" />
+  <link rel="stylesheet" href="./assets/css/styles.css?v=20261204-2" />
 </head>
 <body>
   <!-- ヘッダー（証券コード検索バー） -->
@@ -254,10 +254,10 @@
         <div class="grid-lower-top" data-tab-group="stock">
           <!-- 株価チャートカード -->
           <article class="card chart-card">
-            <div class="card-header">
-              <div>
+            <div class="card-header chart-card-header">
+              <div class="chart-title-row">
                 <h3>株価チャート</h3>
-                <span class="card-sub" id="chartHoverInfo">グラフにカーソル・指を合わせて詳細表示</span>
+                <span class="card-sub chart-hover-info" id="chartHoverInfo">グラフにカーソル・指を合わせて詳細表示</span>
               </div>
               <div class="chart-controls">
                 <div class="period-group" id="periodButtons">
@@ -295,7 +295,7 @@
               </div>
               <div class="chart-radio-row" id="secondaryAxisGroup" role="radiogroup" aria-label="第2軸テクニカル指標">
                 <span class="cs-label">第2軸:</span>
-                <label class="radio-pill">
+                <label class="radio-pill checked">
                   <input type="radio" name="secondaryAxis" value="volume" checked />
                   <span>出来高</span>
                 </label>
@@ -546,8 +546,8 @@
     </div>
   </div>
 
-  <script src="./assets/js/mindmap.js"></script>
-  <script src="./assets/js/charts.js"></script>
-  <script src="./assets/js/app.js"></script>
+  <script src="./assets/js/mindmap.js?v=20261204-2"></script>
+  <script src="./assets/js/charts.js?v=20261204-2"></script>
+  <script src="./assets/js/app.js?v=20261204-2"></script>
 </body>
 </html>
