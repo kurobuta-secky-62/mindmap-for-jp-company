@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>日本上場企業 マインドマップ &amp; 株価・四季報ダッシュボード</title>
+  <link rel="stylesheet" href="./assets/css/styles.css" />
+</head>
+<body>
+  <!-- ヘッダー（証券コード検索バー） -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <circle cx="14" cy="14" r="4.5" fill="currentColor" />
+            <circle cx="5" cy="7" r="2.8" stroke="currentColor" stroke-width="2" />
+            <circle cx="23" cy="7" r="2.8" stroke="currentColor" stroke-width="2" />
+            <circle cx="5" cy="21" r="2.8" stroke="currentColor" stroke-width="2" />
+            <circle cx="23" cy="21" r="2.8" stroke="currentColor" stroke-width="2" />
+            <path d="M10.5 11.5L7.2 8.8M17.5 11.5L20.8 8.8M10.5 16.5L7.2 19.2M17.5 16.5L20.8 19.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <span class="brand-title">JP株マインドマップ</span>
+          <span class="brand-sub">日本上場企業 分析ツール</span>
+        </div>
+      </div>
+
+      <form id="searchForm" class="search-form" autocomplete="off">
+        <div class="search-input-wrap">
+          <span class="search-prefix">東証</span>
+          <input
+            id="codeInput"
+            type="text"
+            maxlength="40"
+            placeholder="証券コード・企業名 (例: 7203 / トヨタ)"
+            aria-label="証券コードまたは企業名を入力"
+            aria-autocomplete="list"
+            aria-controls="suggestDropdown"
+            inputmode="search"
+            enterkeyhint="search"
+          />
+          <button type="button" id="clearInputBtn" class="clear-btn hidden" aria-label="入力をクリア">×</button>
+          <div id="suggestDropdown" class="suggest-dropdown hidden" role="listbox" aria-label="上場企業候補リスト"></div>
+        </div>
+        <button type="submit" id="runBtn" class="btn-primary">
+          <span class="btn-label">実行</span>
+          <span class="btn-spinner hidden" aria-hidden="true"></span>
+        </button>
+      </form>
+
+      <div class="topbar-actions">
+        <button type="button" id="themeToggle" class="icon-btn" title="ライト/ダーク切替" aria-label="テーマ切替">
+          <span id="themeIcon">🌙</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- クイック銘柄バー -->
+    <div class="quickbar">
+      <div class="quickbar-inner">
+        <span class="quick-label">人気銘柄:</span>
+        <div class="quick-chips" id="quickChips">
+          <button type="button" class="chip" data-code="7203"><b>7203</b> トヨタ</button>
+          <button type="button" class="chip" data-code="6758"><b>6758</b> ソニーG</button>
+          <button type="button" class="chip" data-code="7974"><b>7974</b> 任天堂</button>
+          <button type="button" class="chip" data-code="6861"><b>6861</b> キーエンス</button>
+          <button type="button" class="chip" data-code="8306"><b>8306</b> 三菱UFJ</button>
+          <button type="button" class="chip" data-code="9984"><b>9984</b> ソフトバンクG</button>
+          <button type="button" class="chip" data-code="8035"><b>8035</b> 東京エレク</button>
+          <button type="button" class="chip" data-code="6501"><b>6501</b> 日立</button>
+          <button type="button" class="chip" data-code="9432"><b>9432</b> NTT</button>
+          <button type="button" class="chip" data-code="8001"><b>8001</b> 伊藤忠</button>
+        </div>
+        <div class="recent-wrap hidden" id="recentWrap">
+          <span class="quick-label">履歴:</span>
+          <div class="quick-chips" id="recentChips"></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- エラーバナー -->
+    <div id="errorBanner" class="error-banner hidden" role="alert">
+      <span class="error-icon">⚠️</span>
+      <div class="error-content">
+        <span id="errorMessage">エラーが発生しました</span>
+        <div id="errorExtra" class="error-extra hidden"></div>
+      </div>
+      <button type="button" id="errorClose" class="error-close" aria-label="閉じる">×</button>
+    </div>
+
+    <!-- ローディングオーバーレイ -->
+    <div id="loadingState" class="loading-card hidden">
+      <div class="loader-ring"></div>
+      <div class="loading-text">
+        <p class="loading-title" id="loadingTitle">企業データを取得・マインドマップを構築中...</p>
+        <p class="loading-sub">東証リアルタイム株価・財務指標・四季報風サマリーを集計しています</p>
+      </div>
+    </div>
+
+    <!-- 初期ウェルカム画面 -->
+    <section id="welcomeState" class="welcome-card">
+      <div class="welcome-badge" id="datasetBadge">日本上場企業限定（東証 プライム・スタンダード・グロース対応）</div>
+      <h1>証券コード・企業名を入力して、企業の全体像を<span class="accent-text">マインドマップ</span>で一望</h1>
+      <p class="welcome-desc">
+        上段に事業構造・強み・成長戦略・財務・リスクを整理したインタラクティブなマインドマップ、
+        下段に株価チャート・主要投資指標・四季報風データ・業績推移を一画面に表示します。
+      </p>
+      <div class="welcome-features">
+        <div class="wf-item">
+          <div class="wf-icon">🧠</div>
+          <div>
+            <h3>インタラクティブ・マインドマップ</h3>
+            <p>ドラッグ・ズーム・展開/折りたたみ・カスタムノード追加・SVG出力に対応。</p>
+          </div>
+        </div>
+        <div class="wf-item">
+          <div class="wf-icon">📈</div>
+          <div>
+            <h3>株価チャート &amp; 投資指標</h3>
+            <p>期間切替・移動平均線・52週レンジ・PER/PBR/ROE/配当利回りをリアルタイム表示。</p>
+          </div>
+        </div>
+        <div class="wf-item">
+          <div class="wf-icon">📘</div>
+          <div>
+            <h3>四季報風データ &amp; 業績推移</h3>
+            <p>【特色】・連結事業セグメント構成・過去決算グラフ・財務CF・マイメモを統合。</p>
+          </div>
+        </div>
+      </div>
+      <div class="welcome-cta">
+        <button type="button" class="btn-primary btn-lg" data-quick="7203">7203 トヨタ自動車で試す</button>
+        <button type="button" class="btn-secondary btn-lg" data-quick="6758">6758 ソニーグループで試す</button>
+        <button type="button" class="btn-secondary btn-lg" data-quick="7974">7974 任天堂で試す</button>
+      </div>
+    </section>
+
+    <!-- メイン分析コンテンツ -->
+    <div id="dashboardContent" class="dashboard hidden">
+      <!-- 企業ヘッダーサマリー -->
+      <section class="company-banner card">
+        <div class="cb-left">
+          <div class="cb-badges">
+            <span class="badge badge-code" id="hdrCode">7203</span>
+            <span class="badge badge-market" id="hdrMarket">東証プライム</span>
+            <span class="badge badge-sector" id="hdrSector">輸送用機器</span>
+            <span class="badge badge-source" id="hdrSource">LIVE</span>
+          </div>
+          <h1 class="cb-name" id="hdrName">—</h1>
+          <p class="cb-sub" id="hdrIndustry">—</p>
+        </div>
+        <div class="cb-right">
+          <div class="cb-price-row">
+            <span class="cb-currency">¥</span>
+            <span class="cb-price" id="hdrPrice">—</span>
+            <span class="cb-change" id="hdrChange">—</span>
+          </div>
+          <div class="cb-meta-row">
+            <span id="hdrUpdated">—</span>
+            <span class="dot">•</span>
+            <span>時価総額 <strong id="hdrMcap">—</strong></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 上段：企業マインドマップ ================= -->
+      <section class="section-block" id="mindmapSection">
+        <div class="card mindmap-card" id="mindmapCard">
+          <div class="card-header mindmap-header">
+            <div class="ch-title-group">
+              <span class="section-pill pill-top">上段</span>
+              <h2>企業マインドマップ</h2>
+              <span class="ch-hint">ノードをクリックで詳細表示 / ドラッグ・ピンチで操作</span>
+            </div>
+            <div class="mm-toolbar">
+              <div class="mm-btn-group" role="group" aria-label="レイアウト切替">
+                <button type="button" class="tool-btn active" id="mmLayoutRadial" title="左右バランス配置">左右</button>
+                <button type="button" class="tool-btn" id="mmLayoutRight" title="右展開ツリー">ツリー</button>
+              </div>
+              <div class="mm-btn-group" role="group" aria-label="ズーム操作">
+                <button type="button" class="tool-btn" id="mmZoomOut" title="縮小">−</button>
+                <button type="button" class="tool-btn" id="mmZoomFit" title="全体表示">Fit</button>
+                <button type="button" class="tool-btn" id="mmZoomIn" title="拡大">＋</button>
+              </div>
+              <div class="mm-btn-group">
+                <button type="button" class="tool-btn" id="mmExpandAll" title="すべて展開">全展開</button>
+                <button type="button" class="tool-btn" id="mmCollapseAll" title="主要ブランチのみ">要約</button>
+              </div>
+              <div class="mm-btn-group">
+                <button type="button" class="tool-btn" id="mmAddNodeBtn" title="選択ノードに子ノードを追加">＋追加</button>
+                <button type="button" class="tool-btn" id="mmExportSvg" title="SVG画像として保存">SVG</button>
+                <button type="button" class="tool-btn" id="mmFullscreen" title="全画面切替">⛶</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 観点フィルタバー（特定の観点のみ表示／すべて表示） -->
+          <div class="mm-filter-bar" id="mmCategoryFilter" role="group" aria-label="表示する観点を絞り込み">
+            <span class="mm-filter-label">観点:</span>
+            <button type="button" class="cat-filter-btn active" data-category="all">すべて</button>
+            <button type="button" class="cat-filter-btn" data-category="business"><i class="leg-dot cat-business"></i>事業構造</button>
+            <button type="button" class="cat-filter-btn" data-category="strength"><i class="leg-dot cat-strength"></i>強み・優位性</button>
+            <button type="button" class="cat-filter-btn" data-category="growth"><i class="leg-dot cat-growth"></i>成長戦略</button>
+            <button type="button" class="cat-filter-btn" data-category="finance"><i class="leg-dot cat-finance"></i>財務・指標</button>
+            <button type="button" class="cat-filter-btn" data-category="risk"><i class="leg-dot cat-risk"></i>リスク</button>
+            <button type="button" class="cat-filter-btn" data-category="profile"><i class="leg-dot cat-profile"></i>基礎・ニュース</button>
+          </div>
+
+          <!-- SVGマインドマップ本体 -->
+          <div class="mm-viewport" id="mindmapViewport">
+            <svg id="mindmapSvg" class="mm-svg" xmlns="http://www.w3.org/2000/svg"></svg>
+
+            <!-- 選択ノード詳細パネル（オーバーレイ） -->
+            <aside id="nodeDetailPanel" class="node-detail-panel hidden">
+              <div class="ndp-header">
+                <span class="ndp-cat-dot" id="ndpDot"></span>
+                <div class="ndp-titles">
+                  <h3 id="ndpTitle">ノード詳細</h3>
+                  <span class="ndp-sub" id="ndpSub"></span>
+                </div>
+                <button type="button" id="ndpClose" class="ndp-close" aria-label="詳細を閉じる">×</button>
+              </div>
+              <p id="ndpBody" class="ndp-body"></p>
+              <div class="ndp-actions">
+                <button type="button" id="ndpAddChildBtn" class="btn-xs btn-outline">＋ この下にメモノード追加</button>
+                <button type="button" id="ndpDeleteBtn" class="btn-xs btn-danger hidden">削除</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 下段：株価情報・四季報風データ ================= -->
+      <section class="section-block" id="lowerSection">
+        <div class="lower-header">
+          <div class="ch-title-group">
+            <span class="section-pill pill-bottom">下段</span>
+            <h2>株価情報 &amp; 四季報風データ</h2>
+          </div>
+          <!-- セクションフィルタタブ（特にスマホで見やすく） -->
+          <div class="lower-tabs" role="tablist">
+            <button type="button" class="tab-btn active" data-tab="all">すべて</button>
+            <button type="button" class="tab-btn" data-tab="stock">株価・指標</button>
+            <button type="button" class="tab-btn" data-tab="shikiho">四季報・業績</button>
+            <button type="button" class="tab-btn" data-tab="finance">財務・ニュース</button>
+          </div>
+        </div>
+
+        <!-- 株価チャート & 投資指標（2カラム on PC） -->
+        <div class="grid-lower-top" data-tab-group="stock">
+          <!-- 株価チャートカード -->
+          <article class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h3>株価チャート</h3>
+                <span class="card-sub" id="chartHoverInfo">グラフにカーソル・指を合わせて詳細表示</span>
+              </div>
+              <div class="chart-controls">
+                <div class="period-group" id="periodButtons">
+                  <button type="button" class="p-btn" data-period="1mo">1M</button>
+                  <button type="button" class="p-btn" data-period="3mo">3M</button>
+                  <button type="button" class="p-btn" data-period="6mo">6M</button>
+                  <button type="button" class="p-btn active" data-period="1y">1Y</button>
+                  <button type="button" class="p-btn" data-period="3y">3Y</button>
+                  <button type="button" class="p-btn" data-period="5y">5Y</button>
+                  <button type="button" class="p-btn p-btn-ultra" data-period="50y" title="超長期（最大50年・月足）">50Y</button>
+                </div>
+                <label class="ma-toggle">
+                  <input type="checkbox" id="maToggle" checked />
+                  <span>移動平均線</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="price-chart-wrap" id="priceChartWrap">
+              <svg id="priceChartSvg" class="chart-svg"></svg>
+            </div>
+
+            <!-- 四本値・52週レンジ -->
+            <div class="quote-strip">
+              <div class="qs-item"><span>前日終値</span><strong id="qPrevClose">—</strong></div>
+              <div class="qs-item"><span>始値</span><strong id="qOpen">—</strong></div>
+              <div class="qs-item"><span>高値</span><strong id="qHigh">—</strong></div>
+              <div class="qs-item"><span>安値</span><strong id="qLow">—</strong></div>
+              <div class="qs-item"><span>出来高</span><strong id="qVolume">—</strong></div>
+            </div>
+
+            <div class="range52-wrap">
+              <div class="range52-labels">
+                <span>52週安値 <strong id="q52Low">—</strong></span>
+                <span class="range52-title">52週株価レンジ</span>
+                <span>52週高値 <strong id="q52High">—</strong></span>
+              </div>
+              <div class="range52-bar">
+                <div class="range52-fill" id="range52Fill"></div>
+                <div class="range52-marker" id="range52Marker"></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- 主要投資指標（バリュエーション）カード -->
+          <article class="card metrics-card">
+            <div class="card-header">
+              <div>
+                <h3>主要株価・バリュエーション指標</h3>
+                <span class="card-sub">投資判断の基本メトリクス</span>
+              </div>
+              <div class="metric-tags" id="metricAutoTags"></div>
+            </div>
+            <div class="kpi-grid" id="kpiGrid">
+              <!-- JSで描画 -->
+            </div>
+          </article>
+        </div>
+
+        <!-- 四季報風サマリー & 業績推移 -->
+        <div class="grid-shikiho" data-tab-group="shikiho">
+          <!-- 四季報風企業カルテ -->
+          <article class="card shikiho-card">
+            <div class="card-header shikiho-header">
+              <div>
+                <h3>四季報風 企業カルテ</h3>
+                <span class="card-sub">特色・事業セグメント・定性分析</span>
+              </div>
+              <span class="shikiho-headline-badge" id="shHeadline">【堅調】</span>
+            </div>
+
+            <div class="sh-block">
+              <div class="sh-tag">【特 色】</div>
+              <p id="shFeature" class="sh-text">—</p>
+            </div>
+
+            <div class="sh-block sh-commentary-box">
+              <div class="sh-tag">【業績・トピック解説】</div>
+              <p id="shCommentary" class="sh-text">—</p>
+            </div>
+
+            <!-- 過去30年・過去10年の成長度合い -->
+            <div class="sh-block" id="longTermGrowthBlock">
+              <div class="sh-tag-row">
+                <span class="sh-tag">【長期成長度合い（過去30年・過去10年）】</span>
+                <span class="sh-tag-note">株価ベース（複利年率CAGR・倍率・100万円投資換算）</span>
+              </div>
+              <div id="longTermGrowthGrid" class="ltg-grid"></div>
+            </div>
+
+            <!-- 連結事業セグメント -->
+            <div class="sh-block" id="segmentsBlock">
+              <div class="sh-tag">【連結事業・セグメント構成】</div>
+              <div id="segmentsChart" class="segments-list"></div>
+            </div>
+
+            <!-- 強み / 成長テーマ / リスク -->
+            <div class="swot-mini-grid">
+              <div class="swot-col swot-strength">
+                <h4>強み・優位性</h4>
+                <ul id="listStrengths"></ul>
+              </div>
+              <div class="swot-col swot-growth">
+                <h4>成長テーマ</h4>
+                <ul id="listGrowth"></ul>
+              </div>
+              <div class="swot-col swot-risk">
+                <h4>リスク・注目点</h4>
+                <ul id="listRisks"></ul>
+              </div>
+            </div>
+
+            <!-- 企業基礎プロフィール -->
+            <div class="profile-grid" id="profileGrid"></div>
+
+            <!-- 外部詳細リンク -->
+            <div class="ext-links-wrap">
+              <span class="ext-label">外部データ連携:</span>
+              <div class="ext-links" id="externalLinks"></div>
+            </div>
+          </article>
+
+          <!-- 業績推移グラフ & テーブル -->
+          <article class="card financials-card">
+            <div class="card-header">
+              <div>
+                <h3>業績推移（本決算）</h3>
+                <span class="card-sub">売上高・営業利益・純利益・営業利益率</span>
+              </div>
+            </div>
+            <div class="fin-chart-wrap" id="finChartWrap">
+              <svg id="finChartSvg" class="chart-svg"></svg>
+            </div>
+            <div class="table-scroll">
+              <table class="fin-table">
+                <thead>
+                  <tr>
+                    <th>決算期</th>
+                    <th class="num">売上高</th>
+                    <th class="num">前年比</th>
+                    <th class="num">営業利益</th>
+                    <th class="num">営業益率</th>
+                    <th class="num">純利益</th>
+                    <th class="num">EPS</th>
+                  </tr>
+                </thead>
+                <tbody id="finTableBody"></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
+        <!-- 財務健全性・CF / 最新ニュース / マイ分析メモ -->
+        <div class="grid-lower-bottom" data-tab-group="finance">
+          <!-- 財務状況・キャッシュフロー & 大株主 -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3>財務状況 &amp; キャッシュフロー</h3>
+                <span class="card-sub">バランスシート・CF・主要機関株主</span>
+              </div>
+            </div>
+            <div class="bs-grid" id="bsGrid"></div>
+            <div class="holders-section" id="holdersSection">
+              <h4 class="sub-heading">主要機関投資家・大株主（公開データ）</h4>
+              <div id="holdersList" class="holders-list"></div>
+            </div>
+          </article>
+
+          <!-- 最新ニュース & マイ分析メモ -->
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h3>関連ニュース &amp; マイ投資メモ</h3>
+                <span class="card-sub">銘柄ごとにブラウザへ自動保存</span>
+              </div>
+            </div>
+            <div class="news-section">
+              <h4 class="sub-heading">最新ニュース</h4>
+              <ul id="newsList" class="news-list"></ul>
+            </div>
+            <div class="memo-section">
+              <div class="memo-header">
+                <h4 class="sub-heading">マイ四季報・投資メモ</h4>
+                <span id="memoSavedBadge" class="memo-saved hidden">保存済み ✓</span>
+              </div>
+              <textarea
+                id="userMemo"
+                class="memo-textarea"
+                rows="4"
+                placeholder="この銘柄の四季報チェックポイント、想定PER、目標株価、決算メモなどを自由に記録できます（端末に自動保存されます）"
+              ></textarea>
+            </div>
+          </article>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="footer">
+    <p>
+      ※ 本ツールの株価・財務指標は Yahoo! Finance 等の公開データをもとに自動取得しており、遅延・欠損が生じる場合があります。投資の最終判断は有価証券報告書・適時開示情報等をご確認のうえご自身で行ってください。
+    </p>
+  </footer>
+
+  <!-- カスタムノード追加モーダル -->
+  <div id="addNodeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="addNodeTitle">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 id="addNodeTitle">マインドマップにマイノードを追加</h3>
+        <button type="button" id="closeModalBtn" class="ndp-close" aria-label="閉じる">×</button>
+      </div>
+      <form id="addNodeForm" class="modal-body">
+        <p class="modal-parent-info">親ノード: <strong id="modalParentName">—</strong></p>
+        <label class="form-field">
+          <span>ノード名（必須）</span>
+          <input type="text" id="newNodeLabel" maxlength="40" required placeholder="例: 次期中計でROE15%目標" />
+        </label>
+        <label class="form-field">
+          <span>サブテキスト / 数値（任意）</span>
+          <input type="text" id="newNodeSub" maxlength="32" placeholder="例: 2027年3月期目標" />
+        </label>
+        <label class="form-field">
+          <span>詳細メモ（任意）</span>
+          <textarea id="newNodeDetail" rows="3" placeholder="クリックした時に表示される詳しい解説や出典など"></textarea>
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="cancelModalBtn" class="btn-secondary">キャンセル</button>
+          <button type="submit" class="btn-primary">追加して保存</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="./assets/js/mindmap.js"></script>
+  <script src="./assets/js/charts.js"></script>
+  <script src="./assets/js/app.js"></script>
+</body>
+</html>
