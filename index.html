@@ -269,9 +269,63 @@
                   <button type="button" class="p-btn" data-period="5y">5Y</button>
                   <button type="button" class="p-btn p-btn-ultra" data-period="50y" title="超長期（最大50年・月足）">50Y</button>
                 </div>
+                <div class="period-group" id="chartStyleButtons" role="group" aria-label="チャート形式">
+                  <button type="button" class="p-btn active" data-style="line">ライン</button>
+                  <button type="button" class="p-btn" data-style="candle">ローソク</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- チャート詳細オプション（オーバーレイ & 第2軸ラジオ選択） -->
+            <div class="chart-subcontrols">
+              <div class="chart-overlay-row">
+                <span class="cs-label">主軸:</span>
                 <label class="ma-toggle">
                   <input type="checkbox" id="maToggle" checked />
                   <span>移動平均線</span>
+                </label>
+                <label class="ma-toggle">
+                  <input type="checkbox" id="bbToggle" />
+                  <span>ボリンジャー(±2σ)</span>
+                </label>
+                <label class="ma-toggle">
+                  <input type="checkbox" id="ichimokuToggle" />
+                  <span>一目均衡表(雲)</span>
+                </label>
+              </div>
+              <div class="chart-radio-row" id="secondaryAxisGroup" role="radiogroup" aria-label="第2軸テクニカル指標">
+                <span class="cs-label">第2軸:</span>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="volume" checked />
+                  <span>出来高</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="rsi" />
+                  <span>RSI(14)</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="macd" />
+                  <span>MACD</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="stoch" />
+                  <span>ストキャスティクス</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="deviation" />
+                  <span>移動平均乖離率</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="psych" />
+                  <span>サイコロジカル</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="turnover" />
+                  <span>売買代金</span>
+                </label>
+                <label class="radio-pill">
+                  <input type="radio" name="secondaryAxis" value="returnPct" />
+                  <span>騰落率(%)</span>
                 </label>
               </div>
             </div>

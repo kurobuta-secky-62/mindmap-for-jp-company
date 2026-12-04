@@ -16,6 +16,8 @@
   // State
   let currentData = null;
   let currentPeriod = "1y";
+  let currentChartStyle = "line";
+  let currentSecondaryAxis = "volume";
   let currentPriceHistory = [];
   let mindMap = null;
   let suggestTimer = null;
@@ -994,6 +996,10 @@
     $("chartHoverInfo").textContent = defaultSub;
     window.StockCharts.renderPriceChart($("priceChartSvg"), currentPriceHistory, {
       showMA: $("maToggle").checked,
+      showBB: $("bbToggle").checked,
+      showIchimoku: $("ichimokuToggle").checked,
+      chartStyle: currentChartStyle,
+      secondaryAxis: currentSecondaryAxis,
       period: currentPeriod,
       onHover: (text) => {
         $("chartHoverInfo").textContent = text || defaultSub;
@@ -1269,11 +1275,28 @@
       closeAddNodeModal();
     });
 
-    // Chart period & MA toggle
+    // Chart period, style, overlay & secondary axis radio buttons
     document.querySelectorAll("#periodButtons .p-btn").forEach((btn) => {
       btn.addEventListener("click", () => changeChartPeriod(btn.dataset.period));
     });
+    document.querySelectorAll("#chartStyleButtons .p-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        currentChartStyle = btn.dataset.style || "line";
+        document.querySelectorAll("#chartStyleButtons .p-btn").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        redrawPriceChart();
+      });
+    });
     $("maToggle").addEventListener("change", () => redrawPriceChart());
+    $("bbToggle").addEventListener("change", () => redrawPriceChart());
+    $("ichimokuToggle").addEventListener("change", () => redrawPriceChart());
+    $("secondaryAxisGroup").addEventListener("change", (e) => {
+      if (e.target && e.target.name === "secondaryAxis") {
+        currentSecondaryAxis = e.target.value || "volume";
+        redrawPriceChart();
+      }
+    });
 
     // Resize handling
     let resizeTimer = null;

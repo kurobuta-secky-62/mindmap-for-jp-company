@@ -1252,15 +1252,78 @@ html, body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
+}
+
+.chart-subcontrols {
+  padding: 9px 18px;
+  background: var(--surface-alt);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.chart-overlay-row,
+.chart-radio-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cs-label {
+  font-size: 0.71rem;
+  font-weight: 800;
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.radio-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+.radio-pill input[type="radio"] {
+  margin: 0;
+  accent-color: var(--primary);
+  width: 13px;
+  height: 13px;
+  cursor: pointer;
+}
+
+.radio-pill:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+
+.radio-pill:has(input[type="radio"]:checked) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .price-chart-wrap {
   padding: 12px 16px 4px;
-  height: 290px;
+  height: 365px;
   position: relative;
 }
 
@@ -2091,6 +2154,27 @@ html, body {
   .p-btn {
     padding: 5px 7px;
     font-size: 0.72rem;
+  }
+
+  .chart-subcontrols {
+    padding: 8px 12px;
+  }
+
+  .chart-radio-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+  }
+
+  .chart-radio-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .price-chart-wrap {
+    height: 335px;
+    padding: 10px 8px 4px;
   }
 
   .node-detail-panel {
